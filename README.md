@@ -35,6 +35,10 @@ python3 scripts/inspect_operations.py
 3. **New to this?** Read [First time at something like this?](FIRST-HACKATHON.md)
 4. **On the day:** find a team after the kickoff, pick a problem, and build.
 
+**Claim your $100 in API credits:** https://platform.claude.com/offers/72f1a261-40c0-464b-9eb5-0e6b8a5245f9
+
+Sign in with the email you registered with on Luma. The steps are in the [setup guide](setup/README.md).
+
 ## The four problems
 
 The food bank chose these from its daily work. Each team works on one.

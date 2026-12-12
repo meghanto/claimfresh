@@ -13,9 +13,10 @@ Everyone gets $100 in Claude API credits for the day. To claim them you need a C
 
 **Do this by Thursday, December 10 if you can.** Brand-new accounts sometimes get rejected when they claim credits, so an account that's a day or two old is safer than one made Saturday morning.
 
-That's it for now. On Saturday we'll put the claim link on screen at the start of the day. Then:
+Then claim your credits:
 
-3. Open the claim link, paste your Organization ID, and submit once.
+3. Open the claim link: https://platform.claude.com/offers/72f1a261-40c0-464b-9eb5-0e6b8a5245f9
+   Then paste your Organization ID, and submit once.
 4. Credits show up within a few minutes. Then create a key under **Settings**, then **API keys**.
 
 ### Good to know
