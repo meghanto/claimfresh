@@ -1,0 +1,21 @@
+/* Coordinator convenience controls. Loaded after the Civic Console styles. */
+.cf-queue-tools { display:flex; align-items:end; gap:8px; margin-left:auto; }
+.cf-queue-tools label { display:grid; gap:2px; color:var(--dim); font-size:13px; font-weight:700; }
+.cf-queue-tools input { min-height:38px; width:min(280px, 28vw); padding:4px 8px; }
+.cf-queue-empty { padding:16px; color:var(--dim); }
+.cf-hidden-job { display:none !important; }
+.cf-message-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+.cf-message-actions .btn { min-height:40px; }
+#cf-accessibility { display:grid; gap:10px; margin:14px 0 0; padding:12px; border:2px solid var(--edge); border-radius:10px; background:var(--panel); }
+#cf-accessibility h3 { margin:0; font-size:16px; }
+#cf-accessibility .cf-choice { display:flex; flex-wrap:wrap; gap:8px; }
+#cf-accessibility button[aria-pressed=true] { background:var(--blue); color:#fff; }
+
+html.cf-text-large body { font-size:19px; }
+html.cf-text-large .small, html.cf-text-large .sub { font-size:16px; }
+html.cf-text-large .job, html.cf-text-large .card td, html.cf-text-large .card th { font-size:17px; }
+html.cf-spacing-wide body { line-height:1.7; }
+html.cf-spacing-wide .card, html.cf-spacing-wide .job, html.cf-spacing-wide #flow-info, html.cf-spacing-wide #flow-side { letter-spacing:.01em; }
+html.cf-contrast-high { --ink:#071d29; --dim:#1f4356; --line:#486776; --edge:#21465a; --bg:#fff; --card:#fff; --panel:#edf3f5; --blue:#003f70; --blue-bg:#d3ebff; --good:#075634; --good-d:#003820; --warn:#713c00; --warn-bg:#ffedcb; --crit:#8b101d; --crit-bg:#ffe2e4; }
+html.cf-contrast-high .chip, html.cf-contrast-high .btn, html.cf-contrast-high .card, html.cf-contrast-high .box { border-width:3px; }
+@media(max-width:700px) { .cf-queue-tools { width:100%; margin-left:0; align-items:stretch; } .cf-queue-tools label { flex:1; } .cf-queue-tools input { width:100%; } }

@@ -1,0 +1,284 @@
+"""Validate and stage a replacement set of ClaimFresh CSV exports.
+
+This module intentionally has no dependency on the web server.  A caller can
+show the returned summary, build a preview from ``StagedExports.directory``,
+and swap to it only after staff explicitly confirm.  The active data directory
+is never changed by this module.
+"""
+from __future__ import annotations
+
+import csv
+import copy
+import hashlib
+import hmac
+import io
+import secrets
+import shutil
+import tempfile
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+
+
+MAX_FILE_BYTES = 20 * 1024 * 1024
+MAX_ROWS = 100_000
+_PREVIEW_KEY = secrets.token_bytes(32)
+
+
+@dataclass(frozen=True)
+class ExportSpec:
+    filename: str
+    required: frozenset[str]
+    key: str
+
+
+SPECS = (
+    ExportSpec("p1_inventory_on_hand.csv", frozenset(("pallet_id", "item_description", "storage",
+               "cases_on_hand", "lbs", "location", "cases_on_open_orders")), "inventory"),
+    ExportSpec("shared_partners.csv", frozenset(("partner_id", "label", "gets_food_by",
+               "has_cooler", "has_freezer")), "partners"),
+    ExportSpec("shared_distribution_calendar.csv", frozenset(("date", "partner_id",
+               "distribution_type", "expected_households", "cancelled")), "calendar"),
+    ExportSpec("p3_orders.csv", frozenset(("order_no", "partner_id", "requested_date",
+               "delivery_or_pickup", "status")), "orders"),
+    ExportSpec("p3_delivery_sheets.csv", frozenset(("date", "stop_type", "who", "order_no",
+               "window_given")), "delivery sheets"),
+    ExportSpec("p1_store_pickups_week.csv", frozenset(("pickup_date", "store_id", "collected_by",
+               "category_as_entered", "pounds")), "store pickups"),
+)
+
+
+class RefreshError(ValueError):
+    """A set of uploads cannot safely become a ClaimFresh planning export."""
+
+
+@dataclass(frozen=True)
+class ExportSummary:
+    filename: str
+    kind: str
+    rows: int
+
+
+@dataclass(frozen=True)
+class StagedExports:
+    """A complete, isolated set of exports awaiting a staff confirmation."""
+
+    directory: Path
+    exports: tuple[ExportSummary, ...]
+    planning_date: date
+
+    def discard(self) -> None:
+        """Remove this isolated staging directory after a preview is rejected."""
+        shutil.rmtree(self.directory, ignore_errors=True)
+
+
+def _read_upload(name: str, content: bytes) -> tuple[set[str], list[dict[str, str]], bytes]:
+    if not isinstance(content, bytes) or not content:
+        raise RefreshError(f"{name}: file is empty")
+    if len(content) > MAX_FILE_BYTES:
+        raise RefreshError(f"{name}: file exceeds the 20 MB limit")
+    try:
+        text = content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise RefreshError(f"{name}: use a UTF-8 CSV export") from None
+    try:
+        reader = csv.DictReader(io.StringIO(text, newline=""))
+        names = reader.fieldnames or []
+        headers = set(names)
+        if len(names) != len(headers) or any(not h or h.strip() != h for h in names):
+            raise RefreshError(f"{name}: check for duplicate, blank or padded column names")
+        rows = []
+        for row in reader:
+            if None in row or None in row.values():
+                raise RefreshError(f"{name}: a row does not match the column count")
+            if len(rows) >= MAX_ROWS:
+                raise RefreshError(f"{name}: more than {MAX_ROWS:,} rows")
+            rows.append(row)
+    except csv.Error:
+        raise RefreshError(f"{name}: invalid CSV") from None
+    if not headers:
+        raise RefreshError(f"{name}: header row is missing")
+    return headers, rows, text.encode("utf-8")
+
+
+def _which_spec(headers: set[str]) -> ExportSpec:
+    matches = [spec for spec in SPECS if spec.required <= headers]
+    if len(matches) != 1:
+        kinds = ", ".join(spec.key for spec in matches) or "no ClaimFresh export"
+        raise RefreshError(f"Could not identify this CSV from its columns ({kinds})")
+    return matches[0]
+
+
+def _date(value: str, filename: str) -> date:
+    try:
+        return date.fromisoformat(value[:10])
+    except (TypeError, ValueError):
+        raise RefreshError(f"{filename}: expected YYYY-MM-DD dates") from None
+
+
+def _validate_rows(spec: ExportSpec, rows: list[dict[str, str]]) -> date | None:
+    if not rows:
+        raise RefreshError(f"{spec.filename}: export has no data rows")
+    if spec.key == "inventory":
+        ids = [row.get("pallet_id", "").strip() for row in rows]
+        if not all(ids) or len(ids) != len(set(ids)):
+            raise RefreshError("inventory: pallet IDs must be present and unique")
+        for row in rows:
+            try:
+                on_hand = float(row.get("cases_on_hand", ""))
+                promised = float(row.get("cases_on_open_orders", "") or 0)
+            except ValueError:
+                raise RefreshError("inventory: cases must be numbers") from None
+            if on_hand < 0 or promised < 0:
+                raise RefreshError("inventory: cases cannot be negative")
+            if not on_hand.is_integer() or not promised.is_integer() or promised > on_hand:
+                raise RefreshError("inventory: use whole, nonnegative counts with commitments no higher than stock")
+        received = [row.get("received_date", "") for row in rows if row.get("received_date", "")]
+        return max((_date(value, "inventory") for value in received), default=None)
+    if spec.key == "calendar":
+        dates = [_date(row.get("date", ""), "distribution calendar") for row in rows]
+        if not all(row.get("partner_id", "").strip() for row in rows):
+            raise RefreshError("distribution calendar: partner IDs must be present")
+        return max(dates)
+    if spec.key == "partners":
+        ids = [row["partner_id"].strip() for row in rows]
+        if not all(ids) or len(ids) != len(set(ids)):
+            raise RefreshError("partners: partner IDs must be present and unique")
+    return None
+
+
+def stage_uploads(uploads: list[tuple[str, bytes]], parent: str | Path | None = None) -> StagedExports:
+    """Identify, validate and stage exactly the six required exports.
+
+    ``uploads`` may arrive in any filename order.  Files are classified solely
+    by columns.  The returned directory is a new temporary directory and the
+    current planning data remains untouched.
+    """
+    found: dict[str, tuple[ExportSpec, bytes, list[dict[str, str]]]] = {}
+    for name, content in uploads:
+        headers, rows, normalized = _read_upload(name, content)
+        spec = _which_spec(headers)
+        if spec.filename in found:
+            raise RefreshError(f"Two files look like the {spec.key} export")
+        found[spec.filename] = spec, normalized, rows
+    missing = [spec.key for spec in SPECS if spec.filename not in found]
+    if missing:
+        raise RefreshError("Missing required exports: " + ", ".join(missing))
+
+    dates: dict[str, date | None] = {}
+    for filename, (spec, _content, rows) in found.items():
+        dates[filename] = _validate_rows(spec, rows)
+    for spec in SPECS:
+        rows = found[spec.filename][2]
+        if spec.key == "inventory":
+            required = {"date_on_label", "item_code", "category", "received_date", "donation_date_on_record"}
+            if not required.issubset(rows[0]):
+                raise RefreshError("Missing inventory columns: " + ", ".join(sorted(required - rows[0].keys())))
+            for row in rows:
+                if row["storage"] not in ("Dry", "Refrigerated", "Frozen"):
+                    raise RefreshError("inventory: check the storage type on each row")
+                if row["date_on_label"]:
+                    _date(row["date_on_label"], "inventory label")
+    inventory_day = dates["p1_inventory_on_hand.csv"]
+    calendar_day = dates["shared_distribution_calendar.csv"]
+    if inventory_day is None:
+        raise RefreshError("inventory: received_date is required to identify the planning day")
+    if calendar_day is None or calendar_day < inventory_day:
+        raise RefreshError("distribution calendar does not cover the inventory export date")
+
+    root = Path(tempfile.mkdtemp(prefix="claimfresh-exports-", dir=parent))
+    try:
+        summaries = []
+        for spec in SPECS:
+            _spec, content, rows = found[spec.filename]
+            (root / spec.filename).write_bytes(content)
+            summaries.append(ExportSummary(spec.filename, spec.key, len(rows)))
+    except Exception:
+        shutil.rmtree(root, ignore_errors=True)
+        raise
+    return StagedExports(root, tuple(summaries), inventory_day)
+
+
+def update_plan(app, payload, *, apply=False):
+    """Rebuild from the exact previewed bytes under the app lock. Keep source exports intact."""
+    app.keep_up()
+    if not isinstance(payload, dict) or payload.get("version") != app.state["version"]:
+        raise RefreshError("The plan changed. Preview the exports again.")
+    files = payload.get("files")
+    if not isinstance(files, list) or len(files) != len(SPECS):
+        raise RefreshError("Select all six CSV exports together.")
+    try:
+        uploads = [(f["name"], f["text"].encode("utf-8")) for f in files]
+    except (KeyError, TypeError, AttributeError, UnicodeError):
+        raise RefreshError("Choose UTF-8 CSV files.") from None
+    staged = stage_uploads(uploads, parent=app.state_path.parent)
+    keep = False
+    try:
+        day = date.fromisoformat(payload.get("day") or staged.planning_date.isoformat())
+        if day < staged.planning_date:
+            raise RefreshError("The planning date precedes the latest inventory receipt.")
+        with (staged.directory / "shared_distribution_calendar.csv").open(newline="") as calendar:
+            dates = [_date(row["date"], "distribution calendar") for row in csv.DictReader(calendar)]
+        if not min(dates) <= day <= max(dates):
+            raise RefreshError("Choose a planning date within the distribution calendar.")
+        digest = hmac.new(_PREVIEW_KEY, digestmod=hashlib.sha256)
+        digest.update(f"{app.state['version']}:{day}".encode())
+        for spec in SPECS:
+            digest.update(hashlib.sha256((staged.directory / spec.filename).read_bytes()).digest())
+        token = digest.hexdigest()
+        if apply and not secrets.compare_digest(str(payload.get("token", "")), token):
+            raise RefreshError("These files or dates changed. Preview them again.")
+        candidate = copy.copy(app)
+        candidate.state = copy.deepcopy(app.state)
+        candidate.data_dir, candidate.today = staged.directory, day.isoformat()
+        candidate.load_exports()
+        old = {p["id"]: p for p in app.world["pallets"]}
+        new = {p["id"]: p for p in candidate.world["pallets"]}
+        changed = {pid for pid in old.keys() | new.keys() if old.get(pid) != new.get(pid)}
+        blockers = []
+        state = app.state
+        if day != app.world["today"] and any(state[k] for k in
+                ("offers", "orders", "incoming", "manual", "dates", "locks", "rolled")):
+            blockers.append("A different planning day needs a separate state file. Keep today’s records intact.")
+        if state["incoming"] or state["orders"]:
+            blockers.append("Reconcile locally entered arrivals and orders against the export before starting a new plan.")
+        held = {r["pallet_id"] for r in app.held_and_blocked()[0]}
+        protected = held | set(state["dates"]) | set(state["settings"].get("whole_pallet_ids", ()))
+        for lock in state["locks"].values():
+            protected.update(lock)
+        if changed & protected:
+            blockers.append("Review changed pallets with local decisions: " + ", ".join(sorted(changed & protected)[:12]))
+        for offer in state["offers"]:
+            pid = offer["partner_id"]
+            if pid not in candidate.world["partners"]:
+                blockers.append(f"{pid} has a recorded offer but is missing from the new export.")
+            elif offer["status"] in ("sent", "accepted", "confirmed") and any(
+                    app.world[key].get(pid) != candidate.world[key].get(pid)
+                    for key in ("partners", "dists", "trips")):
+                blockers.append(f"Reconcile the changed schedule or capacity for {pid} before refreshing.")
+        if not blockers:
+            view = candidate.view()
+            if view["lock_errors"]:
+                blockers.append("Review locked quantities before refreshing the plan.")
+        if not apply:
+            return {"day": day.isoformat(), "exports": [vars(s) for s in staged.exports],
+                    "pallets": len(new), "cases": sum(p["free"] for p in new.values()),
+                    "changes": [f"{len(new.keys()-old.keys())} new, {len(old.keys()-new.keys())} removed, "
+                                f"{len(changed & old.keys() & new.keys())} updated pallets.",
+                                "Existing offers and staff decisions stay in place. Unsent proposals are recalculated."],
+                    "blockers": blockers, "token": token if not blockers else ""}
+        if blockers:
+            raise RefreshError(blockers[0])
+        candidate.state["snapshot"] = {"folder": staged.directory.name, "day": day.isoformat()}
+        candidate.log(f"Staff applied six CSV exports for {day}. {len(changed)} pallets changed.")
+        candidate.save()
+        keep = True
+        app.__dict__.update(candidate.__dict__)
+        return {"ok": True}
+    except RefreshError:
+        raise
+    except (KeyError, ValueError, TypeError, IndexError, OverflowError, AttributeError):
+        raise RefreshError("Check the export columns, dates, IDs and quantities. No changes were applied.") from None
+    finally:
+        if not keep:
+            staged.discard()

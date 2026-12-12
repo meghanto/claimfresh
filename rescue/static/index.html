@@ -213,6 +213,8 @@ header [data-act=settings]{background:transparent;color:#fff;border:1px solid #a
 .working .receipt b{display:inline-block;background:var(--good-bg);padding:8px 12px;border-radius:7px}
 @media(max-height:800px) and (min-width:1101px){.working #flow-info,.working #flow-side{padding:13px}.working #flow-info p{margin:5px 0}.working #flow-info h2{font-size:21px}.working #flow-info td{padding:4px 5px}.working #flow-side:has(iframe){padding:6px}}
 </style>
+<link rel="stylesheet" href="/operations.css">
+<link rel="stylesheet" href="/convenience.css">
 </head>
 <body>
 <header>
@@ -249,6 +251,8 @@ header [data-act=settings]{background:transparent;color:#fff;border:1px solid #a
   <div class="flow-head"><b id="flow-title">ClaimFresh · Offer review</b><button class="btn small" data-act="flow-close">Close</button></div>
   <div id="flow-body"><section id="flow-info" aria-live="polite"></section><aside id="flow-side"></aside></div>
 </dialog>
+<script src="/operations.js"></script>
+<script src="/exports.js"></script>
 <footer class="credit">Pictograms: OpenMoji (openmoji.org), CC BY-SA 4.0.</footer>
 <script>
 let order = {partner_id: '', kind: 'pickup', day: 0, time: '08:30'};
@@ -305,7 +309,7 @@ function render() {
     ['Placed another way', `${n(c.manual)} cases`, 'by staff: phone, market, other'],
     ['No home yet', `${n(c.none)} cases`, 'needs a person'],
     ['Past its cutoff', `${n(N.past)} pallets`, 'hard cutoff: never offered'],
-  ].filter((_,i)=>![4,6].includes(i) || (i===4 && c.manual>0)).map(t => `<div class="tile" title="${esc(t[2])}"><span class="label">${t[0]}</span><span class="value">${t[1]}</span></div>`).join('');
+  ].filter((_,i)=>![4,6].includes(i) || (i===4 && c.manual>0)).map((t,i) => `<button class="tile" data-act="breakdown" data-id="${i===4&&!c.manual?5:i}" title="${esc(t[2])}"><span class="label">${t[0]}</span><span class="value">${t[1]}</span></button>`).join('');
   const parts = [['Accepted', l.accepted, '#176343'], ['Offered', l.offered, '#005a9c'], ['Proposed', l.proposed, '#8fbbe0'],
     ['Placed another way by staff', l.manual, '#18384a'], ['No home yet', l.none, '#b8c4cc']];
   $('#meter').innerHTML = `<span class="small dim">Today's ${n(N.lbs)} lb of short-life food</span>
@@ -314,10 +318,15 @@ function render() {
   const tabs = [['today','Today',workList().length,'distribution-day'],['move', 'Inventory', N.pallets, 'short-date'], ['plan', 'Plan and offers', S.proposed.length + S.offers.filter(o => o.status === 'sent').length, 'message'],
     ['incoming', 'Trucks and orders', S.trucks.filter(t => !t.rolled_in).length + S.incoming.length + S.new_orders.length, 'truck'],
     ['sheet', 'Warehouse sheet', S.sheet.length, 'warehouse-sheet'], ['learned', 'History', S.learned.length, 'partner']];
-  $('#tabs').innerHTML = tabs.map(t => `<button class="${tab === t[0] ? 'on' : ''}" data-tab="${t[0]}"><img src="/design/pictograms/${t[3]}.svg" alt="" onerror="this.style.display='none'">${t[1]} <span class="count">${t[2]}</span></button>`).join('');
+  $('#tabs').innerHTML = tabs.map(t => `<button class="${(tab === t[0] || (t[0]==='sheet' && ['checks','calls'].includes(tab))) ? 'on' : ''}" data-tab="${t[0]}"><img src="/design/pictograms/${t[3]}.svg" alt="" onerror="this.style.display='none'">${t[1]} <span class="count">${t[2]}</span></button>`).join('');
   renderAssistant();
   renderDesk();
-  $('#view').innerHTML = {today:()=>'',move: viewMove, plan: viewPlan, incoming: viewIncoming, sheet: viewSheet, learned: viewLearned}[tab]();
+  $('#view').innerHTML = {today:()=>'',move: viewMove, plan: viewPlan, incoming: viewIncoming, sheet:viewWarehouse, checks:viewChecks, calls:viewCalls, learned:viewLearned}[tab]?.() || '';
+  if(['sheet','checks','calls'].includes(tab)){
+    $('#view').insertAdjacentHTML('afterbegin', '<div class="row noprint" style="margin:12px 0">'+
+      [['sheet','Pull sheet',S.sheet.length],['checks','Loading checks',S.checks.length],['calls','Call list',S.proposed.length+S.offers.filter(o=>o.status==='sent'&&!o.past_cutoff).length]]
+      .map(([key,label,count])=>`<button class="btn small ${tab===key?'primary':'quiet'}" data-tab="${key}">${label} · ${count}</button>`).join('')+'</div>');
+  }
 }
 
 function renderAssistant() {
@@ -474,6 +483,7 @@ function viewMove() {
   };
   const destination = p => `<td class="destinations">${going(p)}
       ${p.unplaced ? `<p class="going"><span class="chip crit">No home yet</span> ${n(p.unplaced.cases)} cases. ${esc(p.unplaced.reason)}</p>` : ''}
+      <button class="btn quiet small" data-act="whole" data-id="${esc(p.id)}" aria-pressed="${!p.can_split}">${p.can_split?'Require whole pallet':'Whole pallet only · Edit'}</button>
       <button class="btn quiet small" data-act="manual" data-id="${esc(p.id)}" data-free="${p.free}">Placed another way</button></td>`;
   const groupedPallet = p => `<tr>
     <td style="white-space:nowrap">${useBy(p)}${dateFix(p)}</td>
@@ -533,7 +543,7 @@ function viewMove() {
 
 function lineTable(lines, withAccepted) {
   return `<table><tr><th class="n">Cases</th><th>Food</th><th>Pallet</th><th>Distribute</th>${withAccepted ? '<th class="n">Accepted</th>' : ''}</tr>
-    ${lines.map(l => `<tr><td class="n">${n(l.cases)}</td><td>${esc(l.item)} <span class="dim">(${esc(l.storage.toLowerCase())})</span>${l.arrives ? `<div class="small dim">reaches the dock ${esc(l.arrives)}</div>` : ''}</td><td>${esc(l.pallet_id)}</td>
+    ${lines.map(l => `<tr><td class="n">${n(l.cases)}</td><td>${esc(l.item)} ${l.can_split===false?'<span class="chip warn">Whole pallet</span>':''} <span class="dim">(${esc(l.storage.toLowerCase())})</span>${l.arrives ? `<div class="small dim">reaches the dock ${esc(l.arrives)}</div>` : ''}</td><td>${esc(l.pallet_id)}</td>
       <td>${esc(l.use_by)}${l.estimated ? ' <span class="dim">(estimate)</span>' : l.verify_rule ? ' <span class="chip warn">Verify rule</span>' : ''}</td>${withAccepted ? `<td class="n">${l.accepted === null ? '' : n(l.accepted)}</td>` : ''}</tr>`).join('')}</table>`;
 }
 let rulesOpen = false;  // the rules panel stays as the coordinator left it when the plan is redrawn
@@ -729,14 +739,23 @@ function viewIncoming() {
     </div></div>`;
 }
 
-function viewSheet() {
-  const rows = S.sheet.map(r => `<tr><td><b>${esc(r.partner_id)}</b><div class="small dim">${esc(r.label)}</div></td><td class="small">${r.order?.order_no ? `<b>Add-on · ${esc(r.order.order_no)}</b><br>` : ''}${esc(r.how)}${r.note ? `<br><b>Partner's note:</b> ${esc(r.note)}` : ''}</td>
-    <td>${esc(r.pallet_id)}</td><td>${esc(r.location)}</td><td>${esc(r.item)} <span class="dim">(${esc(r.storage.toLowerCase())})</span></td><td class="n"><b>${n(r.cases)}</b></td>
-    <td>${r.checked ? '<span class="chip good">Checked in Primarius</span>' : '<span class="chip warn">Accepted. Not checked yet</span>'}</td></tr>`).join('');
-  return `<div class="row" style="margin:0 0 10px"><h2 style="margin:0">Warehouse sheet · ${esc(S.today)}</h2><span class="grow"></span>
-      <button class="btn quiet small noprint" onclick="window.print()">Print</button></div>
-    ${rows ? `<div class="box"><table><tr><th>Partner</th><th>How it leaves</th><th>Pallet</th><th>Location</th><th>Food</th><th class="n">Cases</th><th>Staff check</th></tr>${rows}</table></div>`
-      : '<p class="dim">Only confirmed quantities appear here. Check transport, receiving space and Primarius under Plan and offers.</p>'}`;
+function breakdown(index) {
+  const names=['Available','Proposed','Offered','Accepted','Placed another way','No home yet'];
+  const states=[[],['proposed'],['offered'],['accepted','confirmed'],['manual'],[]][index];
+  const rows=[];
+  for(const p of S.pallets){
+    const add=(cases,who)=>{if(cases)rows.push({p,cases,who})};
+    if(index===0)add(p.free,'Uncommitted in export');
+    else if(index===5)add(p.unplaced?.cases,p.unplaced?.reason);
+    else for(const g of p.going)if(states.includes(g.state))add(g.cases,g.partner_id+' · '+g.state);
+  }
+  const dialog=document.createElement('dialog');
+  dialog.className='breakdown';
+  dialog.innerHTML=`<form method="dialog" class="row"><h2>${names[index]} · ${n(rows.reduce((sum,r)=>sum+r.cases,0))} cases</h2><span class="grow"></span><button class="btn small">Close</button></form>
+    ${rows.length?`<table><thead><tr><th>Pallet</th><th>Rack</th><th>Food</th><th>Cases</th><th>Details</th></tr></thead><tbody>
+    ${rows.map(({p,cases,who})=>`<tr><td>${esc(p.id)}</td><td>${esc(p.location)}</td><td>${esc(p.item)}</td><td>${n(cases)}</td><td>${esc(who)}</td></tr>`).join('')}</tbody></table>`:'<p>No cases in this group.</p>'}`;
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  document.body.append(dialog);dialog.showModal();
 }
 
 function viewLearned() {
@@ -772,7 +791,7 @@ function desk(){
   const cases=S.sheet.reduce((s,l)=>s+l.cases,0);
   const top=$('#worktop');
   top.innerHTML=`<div><h2>Today’s placements</h2><span>${S.proposed.length} to review · ${jobs.filter(j=>j.rank===4).length} waiting · ${finished.length} confirmed</span></div>
-  <div class="receipt" role="status">${receipt?`<b>✓ ${esc(receipt)}</b>`:'Sample morning · Staff send each offer manually.'}</div>
+  <div class="receipt" role="status">${receipt?`<b>✓ ${esc(receipt)}</b>`:`<button class="btn small quiet" data-tab="checks">Loading checks · ${S.checks.filter(p=>p.promised).length} on orders</button>`}</div>
   <button class="btn small" data-tab="sheet">Warehouse sheet · ${cases} cases</button>`;
   const list=$('#worklist');
   scrollQueue=list.scrollTop;
@@ -826,7 +845,7 @@ function adjustmentForm(o, action) {
     ${Object.entries(values).map(([id,count])=>{
       const p=S.pallets.find(x=>x.id===id);
       return `<label class="qty-row"><span><b>${esc(p?.item||id)}</b><br>${esc(id)} · ${count} in this proposal</span>
-        <input type="number" required min="0" step="1" data-adjust="${esc(id)}" value="${count}"></label>`;
+        <input type="number" required min="0" step="${p?.can_split===false?p.on_hand:1}" max="${p?.free??count}" data-adjust="${esc(id)}" value="${count}"></label>`;
     }).join('')}
     <div id="adjust-error" role="alert"></div>
     ${action('lock','Lock quantities and replan',true)}
@@ -967,6 +986,7 @@ document.addEventListener('click', async e => {
   try {
     if(act==='pick-job'){if(selected!==id){selected=id;flow=null;desk()}return}
     if (act==='settings') return $('#preferences').showModal();
+    if (act==='breakdown') return breakdown(Number(id));
     if (act==='settings-close') return $('#preferences').close();
     if (act==='discard-limit') {ask.answer=null;ask.question='';return renderAssistant()}
     if (act==='apply-limit') {
@@ -1057,12 +1077,19 @@ document.addEventListener('click', async e => {
     else if (act === 'addorder') { if (!order.partner_id) return; await api('/api/orders', order); order.partner_id = ''; }
     else if (act === 'delorder') await api(`/api/orders/${id}/delete`, {});
     else if (act === 'undodate') await api(`/api/pallets/${id}/date`, {days_left: 'reset'});
+    else if (act === 'whole') {
+      const p=S.pallets.find(x=>x.id===id);
+      if(!p || !confirm(p.can_split ? 'Keep '+id+' together? If any cases are committed or no partner can take the full pallet, it will stay unplaced.' : 'Allow case splits for '+id+'? Confirm the handling rule first.')) return;
+      const result=await api('/api/pallets/'+encodeURIComponent(id)+'/whole',{whole:p.can_split,version:S.version});
+      if(result.error)alert(result.error);
+    }
     else if (act === 'manual') {
       const cases = prompt('How many cases did staff place another way?', t.dataset.free);
       if (!cases) return;
       const how = prompt('Where did it go? For example: phone call to P-012, mobile market, Houston Food Bank', 'phone call');
       if (how === null) return;
-      await api(`/api/pallets/${id}/manual`, {cases, how});
+      const result=await api(`/api/pallets/${id}/manual`, {cases, how});
+      if(!result.ok) alert('Check available cases and reservations. A whole pallet cannot be split.');
     }
     else if (act === 'reset') {
       if (!confirm('Clear today\'s offers, replies and reported food?')) return;
@@ -1099,5 +1126,6 @@ document.addEventListener('change', async e => {
 });
 refresh(true);
 </script>
+<script src="/convenience.js"></script>
 </body>
 </html>

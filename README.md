@@ -10,6 +10,8 @@ ClaimFresh subtracts cases already committed to orders and prioritizes pallets a
 
 When a product and label date match the [Houston Food Bank donation guidelines](p1-extras/docs/hfb_donation_guidelines.md), the guideline sets the cutoff. If the date is missing or the category has no matching rule, ClaimFresh flags the estimate for staff review. Pallets past cutoff stay out of offers.
 
+**Loading checks** puts cases already committed to orders first. Staff can print the list, check labels at the rack and initial each row after reviewing the order in Primarius. Frozen food without a recorded label date stays out of offers. For products that must stay together, staff can mark a pallet **Require whole pallet** in Inventory.
+
 ## From offer to warehouse
 
 The screenshots use synthetic records and follow one pickup through all four steps.
@@ -34,13 +36,15 @@ The two unclaimed deli cases become available for other partners as soon as the 
 
 ### 4. Warehouse staff stage the additional cases
 
-The original 70 cases for order **SO900596** have already been picked. The **Warehouse sheet** lists only the additions for that pickup, with pallet IDs and rack locations. Staff pull **two cases from C-15-3** and **seven from C-17-3** and stage them separately.
+The original 70 cases for order **SO900596** have already been picked. The **Warehouse sheet** lists the additions in rack order. Staff pull **two cases from C-15-3** and **seven from C-17-3**, then check off each line as they stage it for the pantry.
 
 ![Warehouse sheet for SO900596 with pallet IDs, rack locations, accepted quantities and staff checks for both items.](docs/screenshots/warehouse.png)
 
 ## When plans change
 
 - **No reply by the deadline.** The coordinator can close the link and release the held cases for other partners.
+- **Staff need to call partners.** The printable call list separates waiting offers from drafts and leaves room to record replies. Staff can also open a draft in their email or text app and choose the recipient.
+- **A new export arrives.** Staff can preview six CSV files together in Settings. ClaimFresh flags conflicts with existing decisions before staff apply the new plan.
 - **A reply arrives by phone, text or email.** Staff can record a placement directly or paste a written reply and check the quantities before saving.
 - **A truck brings unexpected food or a new order comes in.** Staff can enter the change between exports. ClaimFresh updates the proposed placements.
 - **A partner’s capacity changes.** Staff can review response history and adjust limits. Existing offers and confirmed quantities stay in place.

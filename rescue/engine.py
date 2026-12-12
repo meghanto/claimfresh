@@ -170,7 +170,9 @@ def date_assessment(p):
                 "text": "A label date is recorded, but no matching donation guideline was found. Staff must check the product."}
     if p.get("item_code") == "P1152":
         return {"status": "review", "confidence": "proposed cut-produce window",
-                "text": "This cut produce date is an estimate from the export. Confirm the label and the operational window before offering."}
+                "text": f"Bagged salad received {p.get('received') or 'on an unknown date'}. "
+                        "Check the label and handling history before relying on the category estimate. "
+                        "Shorten the cutoff if needed."}
     if key:
         return {"status": "review", "confidence": "estimated shelf life",
                 "text": "No label date is recorded. The planning date is an estimate and needs a label check before offering."}
@@ -333,11 +335,9 @@ def load(data_dir, today=None, miles_path=None, shelf_path=None):
         days = shelf.get((p["category"], p["storage"]))
         if days is None or not p[SYSTEM_DATE]:
             p["days_left"] = None  # no cutoff is known, so it never goes on the board
-            p["date_assessment"] = date_assessment(p)
             continue
         p["days_left"] = (date.fromisoformat(p[SYSTEM_DATE][:10]) + timedelta(days=days) - today).days
         p["basis"] = RULE_BASIS
-        p["date_assessment"] = date_assessment(p)
     # Donation-cutoff and label-date branches above return early. Fill their
     # coordinator-facing assessment after all dates have been resolved.
     for p in pallets:
@@ -361,6 +361,8 @@ def urgent(world, settings, extra=(), dates=None):
     The cutoff is hard, so a staff figure can pull a date in and never push it out."""
     move, past = [], []
     for p in list(world["pallets"]) + list(extra):
+        if p["storage"] == "Frozen" and not p.get("label_date"):
+            continue
         if dates and p["id"] in dates and p["days_left"] is not None and dates[p["id"]] < p["days_left"]:
             p = dict(p, days_left=dates[p["id"]], basis="checked by staff today")
         if p["free"] <= 0 or p["days_left"] is None:
@@ -803,6 +805,13 @@ def reserve_adjustments(move, view, today, settings, held, blocked, asked, locks
                 errors[pid] = f"{pal} no longer has that many available cases."
                 break
             p = by_id[pal]
+            if not can_split(p, settings):
+                if p["promised"] or any(h["pallet_id"] == pal and h.get("cases", 0) > 0 for h in held):
+                    errors[pid] = f"{pal} has committed or held cases and cannot be newly offered as a whole pallet."
+                    break
+                if count != free[pal]:
+                    errors[pid] = f"{pal} must be offered as all {free[pal]} available cases."
+                    break
             score, dist, trip = fit(p, view[pid], today, settings)
             if score is None:
                 errors[pid] = f"{pal} cannot be assigned. {dist}."
@@ -813,7 +822,7 @@ def reserve_adjustments(move, view, today, settings, held, blocked, asked, locks
                 break
             room.take(pid, p, lbs)
             rows.append(dict(pallet_id=pal, partner_id=pid, cases=count, lbs=round(lbs),
-                             points=score, dist=dist, via=trip))
+                             can_split=can_split(p, settings), points=score, dist=dist, via=trip))
         if pid not in errors:
             fixed.extend(rows)
             for row in rows:
@@ -872,6 +881,7 @@ def plan(world, settings, extra=(), held=(), blocked=frozenset(), asked=frozense
             "urgency": min(by_id[ln["pallet_id"]]["days_left"] for ln in lns),
             "lbs": sum(ln["lbs"] for ln in lns),
             "lines": [{"pallet_id": ln["pallet_id"], "cases": ln["cases"], "lbs": ln["lbs"],
+                       "can_split": ln["can_split"],
                        "via": ln["via"]["kind"],
                        "arrives": clock(f"{by_id[ln['pallet_id']]['at_dock'] // 60:02d}:{by_id[ln['pallet_id']]['at_dock'] % 60:02d}")
                        if (by_id[ln["pallet_id"]].get("at_dock") or 0) > now else ""} for ln in lns],

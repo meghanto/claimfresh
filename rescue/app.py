@@ -23,6 +23,7 @@ from pathlib import Path
 import advisor
 import claude_help
 import engine
+import refresh
 
 HERE = Path(__file__).resolve().parent
 DESIGN = HERE.parent / "design"  # Civic Console: one stylesheet and the OpenMoji pictograms
@@ -61,6 +62,10 @@ class App:
         self.state["settings"] = {**engine.DEFAULTS, **{k: v for k, v in self.state["settings"].items()
                                                          if k in self.ON_THE_PAGE}}
         self.state["settings"]["surplus_limits"] = limits
+        snapshot = self.state.get("snapshot")
+        if snapshot:
+            self.data_dir = self.state_path.parent / Path(snapshot["folder"]).name
+            self.today = snapshot["day"]
         self._cache = (None, None)
         self.load_exports()
 
@@ -135,7 +140,7 @@ class App:
         return order
 
     ON_THE_PAGE = ("plan_time", "lb_max_per_household", "lb_per_item", "horizon", "same_day_extra_trips",
-                   "next_day_pickups", "follow_clock")
+                   "next_day_pickups", "follow_clock", "whole_pallet_ids", "whole_pallet_item_codes")
     SHELF = {"Bakery": ("Bakery", "Dry"), "Produce": ("Produce", "Refrigerated"), "Dairy": ("Dairy", "Refrigerated"),
              "Deli / prepared": ("Deli / prepared", "Refrigerated"), "Meat / protein": ("Meat / protein", "Frozen")}
 
@@ -200,7 +205,9 @@ class App:
 
     def save(self):
         self.state["version"] += 1
-        self.state_path.write_text(json.dumps(self.state, indent=1))
+        tmp = self.state_path.with_suffix(self.state_path.suffix + ".tmp")
+        tmp.write_text(json.dumps(self.state, indent=1))
+        tmp.replace(self.state_path)
 
     def log(self, text, partner_id=""):
         self.state["log"].append({"at": datetime.now().strftime("%H:%M"), "text": text, "partner_id": partner_id})
@@ -275,6 +282,25 @@ class App:
             row["lbs"] = round(row["lbs"], 1)
         return totals
 
+    def set_whole(self, pallet_id, whole, version):
+        self.keep_up()
+        if version != self.state["version"] or type(whole) is not bool:
+            return "Refresh the plan and review the current pallet."
+        p = next((p for p in self.plan()["move"] if p["id"] == pallet_id), None)
+        if not p:
+            return "This pallet is no longer in the plan."
+        if any(h["pallet_id"] == pallet_id for h in self.held_and_blocked()[0]) or any(
+                lock.get(pallet_id) for lock in self.state["locks"].values()):
+            return "Review existing offers, placements and locked quantities before changing this pallet."
+        settings = self.state["settings"]
+        ids = set(settings.get("whole_pallet_ids", []))
+        if not whole and pallet_id not in ids:
+            return "Check the product’s split rule before changing this pallet."
+        (ids.add if whole else ids.discard)(pallet_id)
+        settings["whole_pallet_ids"] = sorted(ids)
+        self.log(f"{pallet_id}: " + ("whole pallet only" if whole else "case splits allowed"))
+        self.save()
+
     def adjust_offer(self, pid, quantities, version):
         """Validate the entire proposal before replacing any previous lock."""
         self.keep_up()
@@ -292,6 +318,9 @@ class App:
                 return "Use whole case counts for the listed pallets."
             if not any(quantities.values()):
                 return "Keep at least one case in this offer."
+            if any(not l.get("can_split", True) and quantities[l["pallet_id"]] not in (0, l["cases"])
+                   for l in offer["lines"]):
+                return "A whole pallet must be offered in full or left out."
             locks[pid] = quantities
             held, blocked, asked = self.held_and_blocked()
             trial = engine.plan(self.world, self.state["settings"], self.state["incoming"],
@@ -308,6 +337,8 @@ class App:
 
     def use_by(self, p):
         d = p["days_left"]
+        if d is None:
+            return "Check label", "No planning date"
         word = "today" if d <= 0 else "by tomorrow" if d == 1 else f"within {d} days"
         return word, {engine.HFB_BASIS: f"HFB · {p.get('hfb_cutoff', '')}",
                       "label": "Label · verify", "checked by staff today": "checked by staff today",
@@ -334,6 +365,8 @@ class App:
         return {"id": p["id"], "item": p["item"], "category": p["category"], "storage": p["storage"],
                 "source": p["source"], "days_left": p["days_left"], "use_by": word, "basis": basis,
                 "on_hand": p["on_hand"], "promised": p["promised"], "free": p["free"],
+                "can_split": engine.can_split(p, self.state["settings"]),
+                "date_assessment": p.get("date_assessment") or engine.date_assessment(p),
                 "lbs": round(p["free"] * p["lb_case"]), "location": p["location"], "notes": notes,
                 "incoming": p["incoming"], "basis_kind": self.basis_kind(p), "guideline": engine.guideline(p)}
 
@@ -417,7 +450,7 @@ class App:
                                       "pallet_id": ln["pallet_id"], "location": p.get("location", ""),
                                       "item": ln["item"], "storage": ln["storage"], "cases": ln["accepted"],
                                       "checked": True, "note": o.get("reply_note", "")})
-        sheet.sort(key=lambda r: (r["partner_id"], r["location"]))
+        sheet.sort(key=lambda r: (r["location"], r["partner_id"]))
 
         today = self.world["today"]
         conflicts = []
@@ -430,7 +463,22 @@ class App:
                 conflicts.append({"id": p["id"], "item": p["item"], "location": p["location"],
                                   "promised": p["promised"], "days": -adjusted,
                                   "basis": "Staff cutoff" if adjusted < days else self.use_by(p)[1]})
+        checks = []
+        for p in self.world["pallets"] + self.state["incoming"]:
+            assessment = p.get("date_assessment") or engine.date_assessment(p)
+            days = self.state["dates"].get(p["id"], p["days_left"])
+            if not p["on_hand"]:
+                continue
+            overdue = days is not None and days < 0
+            needs_review = assessment["status"] == "review" and (
+                days is None or days <= self.state["settings"]["horizon"] or p["item_code"] == "P1152")
+            if overdue or needs_review or assessment["status"] == "hold":
+                row = self.pallet_json(dict(p, days_left=days))
+                if overdue:
+                    row["date_assessment"] = dict(assessment, text="Past planning cutoff. Keep off new offers. " + assessment["text"])
+                checks.append(row)
         return {
+            "checks": checks, "export_day": today.isoformat(),
             "conflicts": conflicts,
             "capacity": {pid: pv["cap_all"] for pid, pv in pl["view"].items()},
             "reserved": self.reserved_summary(),
@@ -520,10 +568,13 @@ class App:
 
     def past_cutoff(self, offer):
         """An existing link cannot authorize a pallet whose cutoff has passed."""
-        if offer["status"] not in ("sent", "accepted"):
+        if offer["status"] not in ("sent", "accepted", "confirmed"):
             return False
         past = {p["id"] for p in self.plan()["past"]}
-        return any(ln["pallet_id"] in past for ln in offer["lines"])
+        past.update(p["id"] for p in self.world["pallets"] + self.state["incoming"]
+                    if p["storage"] == "Frozen" and not p.get("label_date"))
+        return any(ln["pallet_id"] in past for ln in offer["lines"]
+                   if offer["status"] == "sent" or ln.get("accepted"))
 
     def room_to_change(self, offer):
         """A partner who accepted may change the answer until the answer time (design review, Dec 12).
@@ -548,6 +599,11 @@ class App:
             return False
         changed = offer["status"] != "sent"
         want = {ln["pallet_id"]: int(ln.get("cases") or 0) for ln in lines}
+        for ln in offer["lines"]:
+            if not ln.get("can_split", True):
+                amount = want.get(ln["pallet_id"], 0)
+                if amount not in (0, ln["cases"]) or (room and amount > room[ln["pallet_id"]]):
+                    return False
         for ln in offer["lines"]:
             most = room[ln["pallet_id"]] if room else ln["cases"]
             ln["accepted"] = max(0, min(most, want.get(ln["pallet_id"], 0)))
@@ -604,7 +660,8 @@ class App:
             pallet["days_left"] = min(pallet["days_left"], life)
         self.state["incoming"].append(pallet)
         if not quiet:
-            self.log(f"Staff reported incoming food: {cases} cases of {pallet['item']}. It joined the plan.")
+            action = "Held for label review." if pallet["storage"] == "Frozen" else "It joined the plan."
+            self.log(f"Staff reported incoming food: {cases} cases of {pallet['item']}. {action}")
             self.save()
         return pallet
 
@@ -627,8 +684,12 @@ class App:
 
     def place_manually(self, pallet_id, cases, how):
         p = next((x for x in self.plan()["move"] if x["id"] == pallet_id), None)
-        cases = max(0, min(int(engine.num(cases)), p["free"] if p else 0))
-        if not cases:
+        held = sum(h["cases"] for h in self.held_and_blocked()[0] if h["pallet_id"] == pallet_id)
+        cases = engine.num(cases)
+        if not p or not 0 < cases <= p["free"] - held or cases != int(cases):
+            return False
+        cases = int(cases)
+        if not engine.can_split(p, self.state["settings"]) and cases != p["on_hand"]:
             return False
         how = (str(how).strip() or "placed by staff")[:60]
         self.state["manual"].append({"pallet_id": pallet_id, "cases": cases, "how": how})
@@ -677,7 +738,7 @@ class Handler(BaseHTTPRequestHandler):
                 "order_no": (o.get("order") or {}).get("order_no"),
                 "how": o["trip_kind"], "can_change": room is not None, "phone": PHONE,
                 "lines": [{**{k: ln[k] for k in ("pallet_id", "item", "storage", "cases", "lbs", "use_by", "accepted")},
-                           "estimated": bool(ln.get("estimated")),
+                           "estimated": bool(ln.get("estimated")), "can_split": ln.get("can_split", True),
                            "max": room[ln["pallet_id"]] if room else ln["cases"]} for ln in o["lines"]]}
 
     def do_GET(self):
@@ -694,6 +755,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(f.read_bytes(), kind=DESIGN_KINDS[f.suffix], keep=3600)
             return self.send({"error": "not found"}, 404)
         name = {"/": "index.html", "/partner": "partner.html"}.get(path)
+        if path in ("/operations.js", "/operations.css", "/convenience.js", "/convenience.css", "/exports.js"):
+            kind = "text/css" if path.endswith(".css") else "text/javascript"
+            return self.send((STATIC / path[1:]).read_bytes(), kind=kind + "; charset=utf-8")
         if name and (STATIC / name).exists():
             return self.send((STATIC / name).read_bytes(), kind="text/html; charset=utf-8")
         self.send({"error": "not found"}, 404)
@@ -723,6 +787,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def post(self):
         parts = self.path.split("?")[0].strip("/").split("/")
+        if parts in (["api", "exports", "preview"], ["api", "exports", "apply"]):
+            if self.headers.get_content_type() != "application/json" or not 0 < int(self.headers.get("Content-Length", 0)) <= 32 * 1024**2:
+                return self.send({"error": "Choose six CSV exports under 32 MB combined."}, 400)
+            payload = self.body()
+            with LOCK:
+                try:
+                    result = refresh.update_plan(self.app, payload, apply=parts[-1] == "apply")
+                except refresh.RefreshError as error:
+                    return self.send({"error": str(error)}, 400)
+                return self.send(result)
         if parts == ["api", "ask"]:
             if self.headers.get_content_type() != "application/json" or int(self.headers.get("Content-Length", 0)) > 8192:
                 return self.send({"error": "Send a short question as JSON."}, 400)
@@ -782,6 +856,8 @@ class Handler(BaseHTTPRequestHandler):
                     ):
                         return self.send({"error": "Check the quantities for every item."}, 400)
                     ok = app.respond(o, lines, str(data.get("note", ""))[:2000], "staff-reviewed reply")
+                    if not ok:
+                        return self.send({"error": "Review the current offer. Whole pallets must be accepted in full or declined."}, 409)
                     return self.send({"ok": ok})
                 if parts[3] in ("confirm", "expire", "cancel"):
                     ok = app.set_status(o, {"confirm": "confirmed", "expire": "expired", "cancel": "cancelled"}[parts[3]])
@@ -811,6 +887,9 @@ class Handler(BaseHTTPRequestHandler):
                 app.save()
                 return self.send({"ok": True})
             if parts[:2] == ["api", "pallets"] and len(parts) == 4:
+                if parts[3] == "whole":
+                    error = app.set_whole(parts[2], data.get("whole"), data.get("version"))
+                    return self.send({"error": error} if error else {"ok": True}, 409 if error else 200)
                 if parts[3] == "date":
                     return self.send({"ok": app.set_date(parts[2], data.get("days_left"))})
                 if parts[3] == "manual":

@@ -23,7 +23,7 @@ With this, the coordinator opens one page after the morning export. The urgent p
 4. **When someone says no.** Declined or leftover cases go straight back into the plan for other partners. No partner is asked twice in a day.
 5. **Trucks rolling in.** The coordinator decides as each retail truck comes back with store food. The app lists the store-pickup trucks due today and what the same stores usually give. When a truck rolls in, its short-life food joins the plan at once, and only trips that leave after it arrived can carry it: usually tomorrow's trucks, which have to be staged before they start moving at 6 AM. Staff can also paste a driver's note about anything else on its way.
 6. **Orders rolling in, and planning that keeps going.** Every partner order is a trip food can ride. When a new export lands in the data folder, the app reads it and redoes the plan without a restart. Between exports, staff record an order as it comes in, and the app says how many more cases found a home. "Follow the clock" keeps the time current, so truck runs drop out of the plan as they leave.
-7. **Warehouse sheet.** Accepted food, by partner and rack location, to print for warehouse leads.
+7. **Warehouse sheet.** Print confirmed quantities in rack order, a separate loading checklist or a partner call list.
 8. **What we have learned.** A running record of how each partner answered. The partner list says "nobody knows" for many partners' same-day capacity; each answer fills that in.
 
 Nothing is sent and nothing is written to Primarius. Staff approve each offer, send each message themselves, and check Primarius before food leaves.
@@ -38,17 +38,21 @@ You need Python 3. Nothing to install for the main app.
 2. Run `python3 rescue/app.py`
 3. Open <http://localhost:8765> in a browser.
 
-A path to follow:
+### Run the morning
 
-1. **What needs to move:** on the current sample morning, 15 pallets with 431 free cases are inside the planning window. The plan proposes all 431 cases, subject to staff review. Review the planning-date source on each pallet. These are proposals, not acceptances or food-safety decisions.
-2. **Plan and offers:** approve the first proposed offer. Open "Message to send" to see the draft.
-3. Click **Open the partner's page**. Lower one amount and accept, or decline.
-4. Back on the staff page, the offer shows the answer and the plan has been redone for what is left.
-5. On an accepted offer, click **I checked Primarius**, then open **Warehouse sheet**.
-6. **Food on its way:** paste `Driver E at S-11: extra bread today, about 12 trays, back at the dock by 1 pm`, read the note, and add it. It appears in the plan.
-7. Set **Time now** to 3:00 PM and open **Trucks and orders**. Click "The truck has rolled in". 179 cases of bakery and deli join the plan and are spread over later trucks, pickups and partner drive-ins.
-8. On **What needs to move**, use "Shorten cutoff" on a pallet with no label date, or "Placed another way" for food staff placed by phone.
-9. **Start the day over** (top right) clears everything.
+1. Open **Loading checks** from **Today**. Start with committed cases. Check the actual label and condition and verify substitutions in Primarius. Initial the printed sheet. A staff date correction can shorten a cutoff. A frozen pallet without a recorded label date requires a corrected export before it can be offered.
+2. In **Inventory**, expand a product to see pallet details. The supplied export has no split flag. Select **Require whole pallet** only when staff confirm that handling restriction. A pallet with committed cases or insufficient partner capacity stays unplaced. Review existing holds before changing the rule.
+3. In **Today**, search by partner, food, pallet or rack. Review the trip, storage and proposed quantities. Approve the draft, then open **Message to send**. Email and text links open an unsent draft without a recipient. The reply link runs on this computer only.
+4. Open the partner page, select quantities and reply. For a whole pallet the partner can take all or none. After a partial acceptance, check where the balance went. Record pickup and receiving checks, verify Primarius, then confirm.
+5. Print the **Warehouse sheet**. Its **Call list** separates pending replies from drafts. Record any phone decisions in the app. The printed checkboxes and initials stay on paper.
+
+### Refresh the six exports
+
+Use synthetic records only. In **Settings → Update exports**, choose inventory, partners, distribution calendar, orders, delivery sheets and store pickups together. ClaimFresh identifies them by headers. Supply the inventory date if the latest receipt does not match the planning day. Check the counts and conflicts before applying.
+
+Previewing leaves the active plan alone. Applying saves a new local CSV folder next to the state file and remembers it on restart. The original exports remain intact. Keep the state file and its active folder together. **Reset day** clears local decisions and keeps the selected exports.
+
+If a held pallet or an active partner's schedule changes, review the affected decisions first. Locally entered orders and arrivals require manual reconciliation. For a new day, start with a separate state file, for example `python3 rescue/app.py --state /tmp/claimfresh-next-day.json --port 8784`. Keep the old state until outstanding placements have been reconciled.
 
 Run all checks from the project root with `python3 -m unittest discover -s rescue`. Use `rescue/.venv/bin/python` in place of `python3` to include the offline Anthropic SDK check.
 

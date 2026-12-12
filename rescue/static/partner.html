@@ -209,7 +209,7 @@ function lineCard(l) {
     <div class="step"><button class="cc-btn" data-d="-1" data-p="${esc(l.pallet_id)}" aria-label="${esc(t().fewer(l.item))}">−</button>
       <output data-out="${esc(l.pallet_id)}" aria-live="polite">${qty[l.pallet_id]}</output>
       <button class="cc-btn" data-d="1" data-p="${esc(l.pallet_id)}" aria-label="${esc(t().more(l.item))}">+</button>
-      <span>${esc(t().of(n(most(l))))}</span></div></div>`;
+      <span>${esc(t().of(n(most(l))))}${l.can_split===false?(lang==='es'?' · Tarima completa':' · Whole pallet'):''}</span></div></div>`;
 }
 function closedPanel(pic, tint, title, more) {
   return `<div class="cc-panel quiet" tabindex="-1" id="status"><div class="fact">${tile(pic, tint)}<div><h1>${esc(title)}</h1><p>${esc(more)}</p></div></div></div>${callBlock()}`;
@@ -291,7 +291,8 @@ document.addEventListener('click', e => {
     if ($('#note')) $('#note').value = keep;
   } else if (b.dataset.d) {
     const p = b.dataset.p, l = O.lines.find(x => x.pallet_id === p);
-    qty[p] = Math.max(0, Math.min(most(l), qty[p] + Number(b.dataset.d)));
+    qty[p] = l.can_split===false ? (Number(b.dataset.d)>0 && most(l)===l.cases ? l.cases : 0)
+      : Math.max(0, Math.min(most(l), qty[p] + Number(b.dataset.d)));
     document.querySelector(`[data-out="${CSS.escape(p)}"]`).textContent = qty[p];
     drawBar();
   } else if (b.dataset.go === 'edit') {

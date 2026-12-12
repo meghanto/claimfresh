@@ -68,6 +68,29 @@ class Plan(unittest.TestCase):
                 used[ln["pallet_id"]] = used.get(ln["pallet_id"], 0) + ln["cases"]
         self.assertTrue(all(used[k] <= free[k] for k in used))
 
+    def test_confirmed_whole_pallet_rule_never_splits_a_new_offer(self):
+        # The export has no split flag. This simulates the staff recording a
+        # restriction for one pallet after confirming its handling rule.
+        pallet = "PID487597"
+        p = engine.plan(self.world, dict(engine.DEFAULTS, whole_pallet_ids=(pallet,)))
+        lines = [line for offer in p["offers"] for line in offer["lines"]
+                 if line["pallet_id"] == pallet]
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(lines[0]["cases"], next(x for x in p["move"] if x["id"] == pallet)["free"])
+        self.assertFalse(lines[0]["can_split"])
+
+    def test_whole_pallet_with_committed_or_held_cases_is_never_reoffered(self):
+        committed = "PID487689"  # 10 cases are already on an open order.
+        p = engine.plan(self.world, dict(engine.DEFAULTS, whole_pallet_ids=(committed,)))
+        self.assertNotIn(committed, [line["pallet_id"] for offer in p["offers"] for line in offer["lines"]])
+        self.assertIn("committed or held", p["unplaced"][committed]["reason"])
+
+        held = "PID487597"
+        p = engine.plan(self.world, dict(engine.DEFAULTS, whole_pallet_ids=(held,)),
+                        held=[{"pallet_id": held, "partner_id": "P-092", "cases": 1}])
+        self.assertNotIn(held, [line["pallet_id"] for offer in p["offers"] for line in offer["lines"]])
+        self.assertIn("committed or held", p["unplaced"][held]["reason"])
+
     def test_every_line_fits_the_partner(self):
         by_id = {p["id"]: p for p in self.plan["move"]}
         for o in self.plan["offers"]:

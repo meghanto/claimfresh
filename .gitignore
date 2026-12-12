@@ -4,5 +4,6 @@
 !.env.example
 __pycache__/
 rescue/state.json
+claimfresh-exports-*/
 rescue/.use-claude-console
 rescue/.venv/
