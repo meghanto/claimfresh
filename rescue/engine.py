@@ -3,6 +3,7 @@
 Pure logic, standard library only. It reads the food bank's exports and
 returns proposals. It never writes to any food bank system.
 """
+import calendar
 import csv
 import re
 import statistics
@@ -49,21 +50,22 @@ PLACE = 5000
 OVER_AIM = 30  # small cost per pound above 15 lb per household: less than the value of placing any food
 MIN_LINE = 3  # cases; smaller lines are folded into a bigger one where there is room
 DAY = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-# From food bank staff, Dec 12: date cutoffs are hard. The date on a pallet is the
-# date it went into the system, and the last day it can go out is that date plus
-# the shelf life for its category. The table is shelf_life.csv, next to this file.
+# Team policy: apply Houston Food Bank's donation deadline to the code date.
+# A missing code date or unmatched category requires a separate staff check.
 SYSTEM_DATE = "donated"   # from the team, Dec 12: the donation date on record is the date in the system
-LABEL_DATE_WINS = True    # our assumption: a recorded label date is the cutoff, and the rule covers the rest
+HFB_BASIS = "Houston Food Bank donation cutoff"
 RULE_BASIS = "date in the system + category shelf life"
 
 
 # Houston Food Bank's donation guidelines (Sept 2025): how close to, or how far
-# past, the code date it still accepts a donated item. `need` is the fewest days
-# left to the code date; a negative number means it may be that many days past.
-# These are HFB's acceptance cutoffs, not MCFB's rules and not shelf lives. The
-# app uses them only to inform staff, never to decide for them.
+# past, the code date it still accepts a donated item. The third field is days
+# needed before the code date. None selects calendar months from MONTHS_AFTER.
+# Ranges use the latest eligible day. Month-based limits use the calendar
+# below, including month-end clamping. Staff still decide food safety.
+MONTHS_AFTER = {"frozen": 9, "dry": 8, "cereal": 2, "canned": 24,
+                "condiments": 9, "drinks": 6, "water": 12}
 HFB = {
-    "frozen": ("Frozen meats and foods", "accepted up to 9 months past the code date", -270),
+    "frozen": ("Frozen meats and foods", "accepted up to 9 months past the code date", None),
     "fresh_meat": ("Fresh meats", "accepted before or on the code date", 0),
     "milk": ("Milk", "accepted 4 to 6 days before the code date", 4),
     "eggs": ("Eggs", "accepted 4 to 6 days before the code date", 4),
@@ -71,20 +73,19 @@ HFB = {
     "cheese": ("Cheese", "accepted 2 to 3 days before the code date", 2),
     "chilled": ("Refrigerated juices, teas and processed refrigerated foods", "accepted 2 days before the code date", 2),
     "bread": ("Bread", "accepted up to 2 days past the code date", -2),
-    "dry": ("Dried groceries", "accepted up to 8 months past the code date", -240),
-    "cereal": ("Cereal", "accepted up to 2 months past the code date", -60),
-    "canned": ("Canned goods", "accepted up to 24 months past the code date", -730),
-    "condiments": ("Condiments", "accepted up to 9 months past the code date", -270),
-    "drinks": ("Drinks", "accepted up to 6 months past the code date", -180),
-    "water": ("Water", "accepted up to 12 months past the code date", -365),
+    "dry": ("Dried groceries", "accepted up to 8 months past the code date", None),
+    "cereal": ("Cereal", "accepted up to 2 months past the code date", None),
+    "canned": ("Canned goods", "accepted up to 24 months past the code date", None),
+    "condiments": ("Condiments", "accepted up to 9 months past the code date", None),
+    "drinks": ("Drinks", "accepted up to 6 months past the code date", None),
+    "water": ("Water", "accepted up to 12 months past the code date", None),
 }
 SPOILED_SIGNS = ("a change in smell or texture", "dairy that smells of vinegar or has separated into clumps",
                  "cans that bulge, leak or have rust, or seals that have popped", "packaging that is not sealed")
 
 
-def guideline(p):
-    """The Houston Food Bank guideline row that fits this pallet, and where the
-    pallet stands against it. Fresh produce has no row."""
+def guideline_key(p):
+    """Match the product rows represented in the supplied export."""
     item, cat, storage = p["item"].upper(), p["category"], p["storage"]
     key = None
     if storage == "Frozen":
@@ -102,17 +103,47 @@ def guideline(p):
                else "condiments" if ("OIL" in item or "PEANUT BUTTER" in item) else "dry")
     elif cat == "Beverages":
         key = "water" if "WATER" in item else "drinks"
+    return key
+
+
+def donation_cutoff(p):
+    key = guideline_key(p)
+    if key is None or not p.get("label_date"):
+        return None
+    label = date.fromisoformat(p["label_date"][:10])
+    if key in MONTHS_AFTER:
+        year, month = divmod(label.month - 1 + MONTHS_AFTER[key], 12)
+        year += label.year
+        month += 1
+        return date(year, month, min(label.day, calendar.monthrange(year, month)[1]))
+    return label - timedelta(days=HFB[key][2])
+
+
+def apply_donation_cutoff(p, today):
+    """Apply the matched rule once, before any staff adjustment to days_left."""
+    cutoff = donation_cutoff(p)
+    if cutoff is None:
+        return False
+    p["hfb_cutoff"] = cutoff.isoformat()
+    p["days_left"] = p["hfb_days_left"] = (cutoff - today).days
+    p["basis"] = HFB_BASIS
+    return True
+
+
+def guideline(p):
+    """Keep the source deadline separate from a staff-shortened planning date."""
+    key = guideline_key(p)
     if key is None:
         return {"status": "none", "row": "", "rule": "",
-                "text": "Houston Food Bank's guideline has no rule for this food. Judge it by its condition."}
-    row, rule, need = HFB[key]
-    if p["basis"] != "label" or p["days_left"] is None:
-        return {"status": "no_date", "row": row, "rule": rule,
-                "text": f"No date on the label, so the guideline can't be applied ({row}: {rule}). Judge it by its condition."}
-    inside = p["days_left"] >= need
-    return {"status": "inside" if inside else "outside", "row": row, "rule": rule,
-            "text": (f"Inside Houston Food Bank's donation guideline ({row}: {rule})." if inside
-                     else f"Outside Houston Food Bank's donation guideline ({row}: {rule}).")}
+                "text": "No matching guideline. Staff must check the product and date."}
+    row, rule, _ = HFB[key]
+    if p.get("hfb_cutoff"):
+        cutoff = p["hfb_cutoff"]
+        return {"status": "inside" if p["hfb_days_left"] >= 0 else "outside",
+                "row": row, "rule": rule, "cutoff": cutoff,
+                "text": f"{row} · Code date {p['label_date']}. Donation cutoff {cutoff} ({rule})."}
+    return {"status": "no_date", "row": row, "rule": rule,
+            "text": f"No recorded code date. Check the label before offering. {row} — {rule}."}
 
 
 def read_csv(path):
@@ -259,15 +290,16 @@ def load(data_dir, today=None, miles_path=None, shelf_path=None):
         shelf = {k: round(statistics.median(v)) for k, v in life.items()}
     # The hard cutoff for each pallet. "days_left" counts from today to that cutoff.
     for p in pallets:
-        p["export_days_left"] = p["days_left"]  # the organizers' estimate, kept for comparison only
-        if LABEL_DATE_WINS and p["label_date"]:
+        p["export_days_left"] = p["days_left"]  # original estimate for retail arrival history
+        if apply_donation_cutoff(p, today):
+            continue
+        if p["label_date"]:
             p["days_left"] = (date.fromisoformat(p["label_date"][:10]) - today).days
             p["basis"] = "label"
             continue
         days = shelf.get((p["category"], p["storage"]))
         if days is None or not p[SYSTEM_DATE]:
-            if not p["label_date"]:
-                p["days_left"] = None  # no cutoff is known, so it never goes on the board
+            p["days_left"] = None  # no cutoff is known, so it never goes on the board
             continue
         p["days_left"] = (date.fromisoformat(p[SYSTEM_DATE][:10]) + timedelta(days=days) - today).days
         p["basis"] = RULE_BASIS

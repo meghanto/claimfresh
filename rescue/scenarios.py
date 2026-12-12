@@ -1,4 +1,4 @@
-"""Read-only coordinator scenarios for Same-Day Rescue.
+"""Read-only coordinator scenarios for ClaimFresh.
 
 The model-facing layer may choose an action, but this module performs every
 calculation locally.  It deliberately never calls App.save(), App.view(), or
@@ -57,8 +57,9 @@ def _result(title, summary, facts, next_step):
 
 def _briefing(app):
     plan = _plan(app)
-    waiting = [o for o in app.state["offers"] if o["status"] == "sent"]
-    accepted = sum(line["accepted"] for o in app.state["offers"] if o["status"] == "accepted"
+    blocked = [o for o in app.state["offers"] if app.past_cutoff(o)]
+    waiting = [o for o in app.state["offers"] if o["status"] == "sent" and o not in blocked]
+    accepted = sum(line["accepted"] for o in app.state["offers"] if o["status"] == "accepted" and o not in blocked
                    for line in o["lines"])
     unplaced = sum(v["cases"] for v in plan["unplaced"].values())
     # The engine sorts by urgency and score. Here we want the earliest decision.
@@ -71,7 +72,10 @@ def _briefing(app):
         f"{unplaced} cases have no proposed home yet.",
         f"Waiting for {len(waiting)} replies. Staff still need to verify {accepted} accepted cases.",
     ]
-    if first and "respond_by" in first:
+    if blocked:
+        summary = f"Review the offer to {blocked[0]['partner_id']} first. A pallet is past cutoff."
+        step = "Withdraw the blocked offer to release the remaining cases for replanning."
+    elif first and "respond_by" in first:
         summary = f"Check {first['partner_id']}'s outstanding offer first. Reply deadline {first['respond_by']}."
         step = "If the deadline passed without a reply, mark the offer as unanswered to release the cases."
     elif first:

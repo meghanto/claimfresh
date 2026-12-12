@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Food available today: Montgomery County Food Bank</title>
+<title>ClaimFresh · Montgomery County Food Bank</title>
 <!-- Civic Console: colours, buttons, tiles and chips live in design/civic-console.css. Rules: design/README.md -->
 <link rel="stylesheet" href="/design/civic-console.css">
 <style>
@@ -78,7 +78,7 @@ const T = {
       truck: ['Comes on our truck', lb => `About ${lb} lb`, 'It rides the truck that drops your market pallets.'],
     },
     send: 'What we can send', store: {shelf: 'Shelf', cold: 'Keep chilled', frozen: 'Frozen'},
-    bestUsed: u => `Best used ${u}`, estimate: 'Our estimate: no date on the label. Please check it when you collect.',
+    bestUsed: u => `Planned distribution ${u}`, estimate: 'We estimated this date. Please check it when you collect.',
     of: m => `of ${m} cases`, fewer: i => `Fewer cases of ${i}`, more: i => `More cases of ${i}`,
     noteQ: 'Anything we should know?', notePh: 'A pickup time, a question',
     cases: c => c === 1 ? '1 case' : `${n(c)} cases`, about: lb => `about ${lb} lb`,
@@ -108,7 +108,7 @@ const T = {
       truck: ['Llega en nuestro camión', lb => `Unas ${lb} lb`, 'Viaja en el camión que deja las tarimas de su mercado.'],
     },
     send: 'Lo que podemos enviar', store: {shelf: 'Estante', cold: 'Mantener refrigerado', frozen: 'Congelado'},
-    bestUsed: u => `Mejor usar ${u}`, estimate: 'Es nuestro cálculo: la etiqueta no tiene fecha. Revíselo al recogerlo.',
+    bestUsed: u => `Distribución prevista ${u}`, estimate: 'Esta fecha es una estimación. Revíselo al recogerlo.',
     of: m => `de ${m} cajas`, fewer: i => `Menos cajas de ${i}`, more: i => `Más cajas de ${i}`,
     noteQ: '¿Algo que debamos saber?', notePh: 'Una hora para recoger, una pregunta',
     cases: c => c === 1 ? '1 caja' : `${n(c)} cajas`, about: lb => `unas ${lb} lb`,

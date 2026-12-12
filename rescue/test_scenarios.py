@@ -18,11 +18,18 @@ class Scenarios(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_briefing_does_not_tell_staff_to_wait_for_a_closed_link(self):
+        offer = self.app.approve("P-040", "http://x")
+        self.app.set_date(offer["lines"][0]["pallet_id"], -1)
+        answer = scenarios.run(self.app, {"action": "briefing"})
+        self.assertIn("past cutoff", answer["summary"])
+        self.assertIn("Waiting for 0 replies", " ".join(answer["facts"]))
+
     def test_default_and_no_extra_trips(self):
         current = scenarios.run(self.app, {"action": "briefing"})
         changed = scenarios.run(self.app, {"action": "no_extra_trips"})
-        self.assertIn("609", " ".join(current["facts"]))
-        self.assertIn("452", changed["summary"])
+        self.assertIn("431", " ".join(current["facts"]))
+        self.assertIn("397", changed["summary"])
 
     def test_decline_preserves_existing_holds_and_state(self):
         first = self.app.plan()["offers"][0]
@@ -30,8 +37,8 @@ class Scenarios(unittest.TestCase):
         before = copy.deepcopy(self.app.state)
         out = scenarios.run(self.app, {"action": "decline", "partner_id": "P-040"})
         self.assertEqual(before, self.app.state)
-        self.assertIn("10 pending", " ".join(out["facts"]))
-        self.assertIn("607", out["summary"])
+        self.assertIn("11 pending", " ".join(out["facts"]))
+        self.assertIn("431", out["summary"])
         self.assertEqual("sent", self.app.state["offers"][0]["status"])
 
     def test_partial_capacity_and_departure_are_hypothetical(self):
@@ -41,7 +48,7 @@ class Scenarios(unittest.TestCase):
             return " ".join(out["facts"])
         self.assertIn("3 new cases would", simulate(max_cases=3))
         self.assertIn("0 new cases would", simulate(leave_by="08:00"))
-        self.assertIn("10 new cases would", simulate(leave_by="08:45"))
+        self.assertIn("11 new cases would", simulate(leave_by="08:45"))
         self.assertEqual(before, self.app.state)
 
     def test_incoming_reuses_shelf_life_and_never_saves(self):

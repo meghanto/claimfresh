@@ -8,7 +8,7 @@ This page is the home base for the day. Everything you need is linked from here.
 
 ## Team workspace
 
-**Our build: [Same-Day Rescue](rescue/README.md).** A web app for the Retail Sourcing Coordinator. It ranks the pallets that have to move in the next two days, proposes partners who can hand the food out in time, and runs the offers: a partner answers on one page, and the plan redoes itself when someone says no. Run `python3 rescue/app.py`, then open <http://localhost:8765>. An earlier idea, long-term [store and partner pairing](retail-pairing/README.md), is kept as a side exploration. The notes below are from earlier in the day.
+**Our build: [ClaimFresh](rescue/README.md).** A web app for the Retail Sourcing Coordinator. It ranks pallets that need prompt review, proposes partners who can hand the food out in time, and runs staff-approved offers. A partner answers on one page, and the plan recalculates after a decline. Run `python3 rescue/app.py`, then open <http://localhost:8765>. An earlier idea, long-term [store and partner pairing](retail-pairing/README.md), is kept as a side exploration. The notes below are from earlier in the day.
 
 Our first choice to explore is **1, near-date food**. The proposed user is the Retail Sourcing Coordinator. On the morning pallet list, which food has uncommitted cases, and which partner has suitable storage and a distribution coming up? Staff confirm the date, availability and destination before making an offer. Ask the coordinator to walk through the last pallet they struggled to place. Which dates could they see, and would finding a recipient earlier have changed the outcome? [Builder pack](https://claude.ai/artifact/Mf748SfWgM36TQgaUY8AxN#p1)
 

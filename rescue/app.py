@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Same-Day Rescue: a small web app for placing short-life food.
+"""ClaimFresh: a small web app for placing short-life food.
 
     python3 rescue/app.py            then open http://localhost:8765
 
@@ -76,9 +76,9 @@ class App:
         # What the retail trucks due today usually bring: the same stores, same weekday, last week.
         life = defaultdict(list)
         for p in retail:
-            if p["days_left"] is not None and p[engine.SYSTEM_DATE]:
+            if p["export_days_left"] is not None and p[engine.SYSTEM_DATE]:
                 life[(p["category"], p["storage"])].append(
-                    p["days_left"] + (self.world["today"] - engine.date.fromisoformat(p[engine.SYSTEM_DATE])).days)
+                    p["export_days_left"] + (self.world["today"] - engine.date.fromisoformat(p[engine.SYSTEM_DATE])).days)
         self.retail_life = {k: max(0, round(statistics.median(v))) for k, v in life.items()}
         self.trucks = self.expected_trucks()
         self.base_trips = {pid: list(ts) for pid, ts in self.world["trips"].items()}
@@ -245,19 +245,20 @@ class App:
     def use_by(self, p):
         d = p["days_left"]
         word = "today" if d <= 0 else "by tomorrow" if d == 1 else f"within {d} days"
-        return word, {"label": "date on the label", "checked by staff today": "checked by staff today",
-                      engine.RULE_BASIS: "cutoff: date in the system plus category shelf life"}.get(
-            p["basis"], "our estimate: no date on the label")
+        return word, {engine.HFB_BASIS: f"HFB · {p.get('hfb_cutoff', '')}",
+                      "label": "Label · verify", "checked by staff today": "checked by staff today",
+                      engine.RULE_BASIS: "Category estimate"}.get(
+            p["basis"], "Staff estimate")
 
     @staticmethod
     def basis_kind(p):
-        return {"label": "label", "checked by staff today": "staff"}.get(p["basis"], "estimate")
+        return {engine.HFB_BASIS: "guideline", "label": "label", "checked by staff today": "staff"}.get(p["basis"], "estimate")
 
     def pallet_json(self, p):
         word, basis = self.use_by(p)
         notes = []
         if self.basis_kind(p) == "estimate":
-            notes.append("No date on the label: look at the pallet, and bring the date in here if it is going sooner")
+            notes.append("No recorded label date. Check the pallet and shorten the cutoff if needed.")
         if p["incoming"]:
             notes.append("Reported by staff. Not in Primarius yet")
         if p["posted"]:
@@ -299,6 +300,7 @@ class App:
         for o in pl["offers"]:
             lines = [{**ln, "item": by_id[ln["pallet_id"]]["item"], "storage": by_id[ln["pallet_id"]]["storage"],
                       "use_by": self.use_by(by_id[ln["pallet_id"]])[0],
+                      "verify_rule": self.basis_kind(by_id[ln["pallet_id"]]) == "label",
                       "estimated": self.basis_kind(by_id[ln["pallet_id"]]) == "estimate"} for ln in o["lines"]]
             offers.append({**o, "lines": lines})
 
@@ -320,7 +322,7 @@ class App:
         everything = {p["id"]: p for p in self.world["pallets"] + self.state["incoming"]}
         date_changes = [{"id": k, "item": everything[k]["item"],
                          "now": "past its date" if v < 0 else "longer than 2 days" if v > 2 else
-                                ["today only", "good through tomorrow", "good for 2 days"][v]}
+                                ["today only", "through tomorrow", "within 2 days"][v]}
                         for k, v in self.state["dates"].items() if k in everything]
 
         history = defaultdict(lambda: {"offers": 0, "accepted_cases": 0, "offered_cases": 0, "declined": 0,
@@ -341,7 +343,7 @@ class App:
 
         sheet = []
         for o in self.state["offers"]:
-            if o["status"] in ("accepted", "confirmed"):
+            if o["status"] in ("accepted", "confirmed") and not self.past_cutoff(o):
                 for ln in o["lines"]:
                     if ln["accepted"]:
                         p = by_id.get(ln["pallet_id"]) or next(
@@ -367,7 +369,8 @@ class App:
             "date_changes": date_changes,
             "compare": pl["compare"], "pallets": pallets,
             "past": [self.pallet_json(p) for p in pl["past"]],
-            "proposed": offers, "offers": list(reversed(self.state["offers"])),
+            "proposed": offers, "offers": [dict(o, past_cutoff=self.past_cutoff(o))
+                                              for o in reversed(self.state["offers"])],
             "incoming": [self.pallet_json(p) for p in self.state["incoming"]],
             "learned": learned, "sheet": sheet, "log": list(reversed(self.state["log"]))[:40],
             "spoiled_signs": list(engine.SPOILED_SIGNS),
@@ -388,7 +391,7 @@ class App:
         lines = "\n".join(
             f"- {ln['cases']} case{'s' if ln['cases'] != 1 else ''} of {ln['item']} ({ln['storage'].lower()}), "
             f"about {ln['lbs']:,} lb, "
-            f"best used {ln['use_by']}"
+            f"planned distribution {ln['use_by']}"
             + (" by our estimate, so please check it when you collect" if ln.get("estimated") else "")
             + (f". It reaches our dock around {ln['arrives']}" if ln.get("arrives") else "")
             for ln in offer["lines"])
@@ -427,11 +430,18 @@ class App:
     def find(self, offer_id=None, token=None):
         return next((o for o in self.state["offers"] if o["id"] == offer_id or (token and o["token"] == token)), None)
 
+    def past_cutoff(self, offer):
+        """An existing link cannot authorize a pallet whose cutoff has passed."""
+        if offer["status"] not in ("sent", "accepted"):
+            return False
+        past = {p["id"] for p in self.plan()["past"]}
+        return any(ln["pallet_id"] in past for ln in offer["lines"])
+
     def room_to_change(self, offer):
         """A partner who accepted may change the answer until the answer time (design review, Dec 12).
         Returns the most they may now take of each pallet, or None when the answer is final.
         Taking more depends on what is still free. Once staff have checked Primarius, the partner calls."""
-        if offer["status"] != "accepted":
+        if offer["status"] != "accepted" or self.past_cutoff(offer):
             return None
         due, now = clock_minutes(offer["respond_by"]), engine.minutes(self.state["settings"]["plan_time"])
         if due is None or now is None or now > due:
@@ -446,7 +456,7 @@ class App:
 
     def respond(self, offer, lines, note="", read_by="the partner's page"):
         room = self.room_to_change(offer)
-        if offer["status"] != "sent" and room is None:
+        if self.past_cutoff(offer) or (offer["status"] != "sent" and room is None):
             return False
         changed = offer["status"] != "sent"
         want = {ln["pallet_id"]: int(ln.get("cases") or 0) for ln in lines}
@@ -464,7 +474,7 @@ class App:
 
     def set_status(self, offer, status):
         ok = {"confirmed": ("accepted",), "expired": ("sent",), "cancelled": ("sent", "accepted")}[status]
-        if offer["status"] not in ok:
+        if offer["status"] not in ok or (status == "confirmed" and self.past_cutoff(offer)):
             return False
         offer["status"] = status
         self.log({"confirmed": f"Staff checked Primarius and confirmed {offer['partner_id']}'s food for the warehouse",
@@ -562,7 +572,8 @@ class Handler(BaseHTTPRequestHandler):
     def public(self, o):
         """What a partner may see: their own offer, nothing about anyone else."""
         room = self.app.room_to_change(o)
-        return {"label": o["label"], "status": o["status"], "when": o["when"], "respond_by": o["respond_by"],
+        status = "cancelled" if self.app.past_cutoff(o) else o["status"]
+        return {"label": o["label"], "status": status, "when": o["when"], "respond_by": o["respond_by"],
                 "how": o["trip_kind"], "can_change": room is not None, "phone": PHONE,
                 "lines": [{**{k: ln[k] for k in ("pallet_id", "item", "storage", "cases", "lbs", "use_by", "accepted")},
                            "estimated": bool(ln.get("estimated")),
@@ -703,7 +714,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Same-Day Rescue web app")
+    ap = argparse.ArgumentParser(description="ClaimFresh web app")
     ap.add_argument("--data", default=HERE.parent / "data", help="folder holding the exports")
     ap.add_argument("--state", default=HERE / "state.json", help="where the app keeps its own notes")
     ap.add_argument("--today", default=None, help="planning date, YYYY-MM-DD (default: read from the exports)")
@@ -728,7 +739,7 @@ def main():
         os.environ.pop("ANTHROPIC_AUTH_TOKEN", None)
     Handler.app = App(a.data, a.state, a.today)
     server = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
-    print(f"Same-Day Rescue is running at http://localhost:{a.port}  (Ctrl+C to stop)")
+    print(f"ClaimFresh is running at http://localhost:{a.port}  (Ctrl+C to stop)")
     connection = claude_help.status()
     print("Claude: " + (connection["via"] + " configured" if connection["on"] else "off. " + connection["why"]))
     try:

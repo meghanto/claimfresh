@@ -1,4 +1,4 @@
-# Adaptive reply windows for Same-Day Rescue
+# Adaptive reply windows for ClaimFresh
 
 **Proposed implementation · Problem 1 · Retail Sourcing Coordinator**
 

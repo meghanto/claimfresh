@@ -62,11 +62,11 @@ class AdvisorTest(unittest.TestCase):
         before = copy.deepcopy(self.app.state)
         with patch("claude_help._ask", side_effect=RuntimeError("Offline")):
             for question, expected in [
-                ("What needs my attention first?", "609"),
-                ("What could prevent placement?", "5 cases"),
-                ("What if partners cannot make extra trips today?", "452"),
+                ("What needs my attention first?", "431"),
+                ("What could prevent placement?", "0 cases"),
+                ("What if partners cannot make extra trips today?", "397"),
                 ("Why P-040?", "8:30 AM"),
-                ("What if P-040 declines?", "607"),
+                ("What if P-040 declines?", "431"),
                 ("Explain PID487623", "PID487623"),
             ]:
                 answer = advisor.answer(self.app, question)
@@ -158,7 +158,7 @@ class AdvisorTest(unittest.TestCase):
                      base_url="https://example.test", http_client=http, **kw)):
                 answer = advisor.answer(self.app, "Morning briefing")
         self.assertEqual("Claude", answer["source"])
-        self.assertIn("609", str(answer["facts"]))
+        self.assertIn("431", str(answer["facts"]))
 
 
 if __name__ == "__main__":

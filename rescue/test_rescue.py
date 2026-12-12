@@ -19,25 +19,46 @@ class Plan(unittest.TestCase):
     def test_urgent_food_matches_the_export(self):
         # These two figures follow shelf_life.csv. They change when the food bank puts in its own table.
         move = self.plan["move"]
-        self.assertEqual(len(move), 20)
-        self.assertEqual(sum(p["free"] for p in move), 614)
+        self.assertEqual(len(move), 15)
+        self.assertEqual(sum(p["free"] for p in move), 431)
         self.assertTrue(all(0 <= p["days_left"] <= 2 for p in move))
         self.assertTrue(all(p["days_left"] < 0 for p in self.plan["past"]), "past-date food is never offered")
 
-    def test_the_cutoff_is_the_system_date_plus_the_category_shelf_life(self):
-        today, shelf = self.world["today"], self.world["shelf_life"]
-        ruled = [p for p in self.world["pallets"] if p["basis"] == engine.RULE_BASIS]
-        self.assertTrue(ruled)
-        for p in ruled:
-            entered = engine.date.fromisoformat(p[engine.SYSTEM_DATE])
-            self.assertEqual(p["days_left"], (entered - today).days + shelf[(p["category"], p["storage"])])
+    def test_the_cutoff_uses_the_hfb_date_rule_when_a_label_matches(self):
+        today = self.world["today"]
         for p in self.world["pallets"]:
-            if p["label_date"]:
-                self.assertEqual(p["days_left"], (engine.date.fromisoformat(p["label_date"]) - today).days)
+            cutoff = engine.donation_cutoff(p)
+            if cutoff is not None:
+                self.assertEqual(p["days_left"], (cutoff - today).days)
+        self.assertTrue(any(p["basis"] == engine.HFB_BASIS for p in self.world["pallets"]))
+        self.assertTrue(any(p["basis"] == engine.RULE_BASIS for p in self.world["pallets"]))
         late = self.plan["past"][0]
         again = engine.plan(self.world, dict(engine.DEFAULTS), dates={late["id"]: 1})
         self.assertIn(late["id"], [p["id"] for p in again["past"]], "a staff look never brings back a past-cutoff pallet")
         self.assertNotIn(late["id"], [p["id"] for p in again["move"]])
+
+    def test_missing_label_uses_category_estimate_and_has_no_hfb_cutoff(self):
+        p = next(p for p in self.world["pallets"] if not p["label_date"]
+                 and engine.guideline_key(p) and p["basis"] == engine.RULE_BASIS)
+        self.assertIsNone(engine.donation_cutoff(p))
+        self.assertEqual(engine.guideline(p)["status"], "no_date")
+        self.assertIsNotNone(p["days_left"])
+
+    def test_hfb_offsets_include_day_zero_and_exact_months(self):
+        cases = [
+            ("MILK 1/2 GAL", "Dairy", "Refrigerated", "2026-12-10", "2026-12-06"),
+            ("EGGS", "Dairy", "Refrigerated", "2026-12-10", "2026-12-06"),
+            ("CHEESE LOAF", "Dairy", "Refrigerated", "2026-12-10", "2026-12-08"),
+            ("BREAD ASST", "Bakery", "Dry", "2026-12-10", "2026-12-12"),
+            ("FROZEN MEALS ASST", "Frozen prepared", "Frozen", "2026-01-31", "2026-10-31"),
+        ]
+        for item, category, storage, label, expected in cases:
+            p = {"item": item, "category": category, "storage": storage,
+                 "label_date": label, "basis": "label", "donated": "2026-12-01"}
+            self.assertEqual(engine.donation_cutoff(p), engine.date.fromisoformat(expected), item)
+        day_zero = {"item": "FRESH MEAT", "category": "Meat / protein", "storage": "Refrigerated",
+                    "label_date": "2026-12-10", "basis": "label", "donated": "2026-12-01"}
+        self.assertEqual(engine.donation_cutoff(day_zero), engine.date.fromisoformat("2026-12-10"))
 
     def test_no_pallet_is_promised_twice(self):
         free = {p["id"]: p["free"] for p in self.plan["move"]}
@@ -148,14 +169,20 @@ class Guideline(unittest.TestCase):
     """Houston Food Bank's donation guideline, read from its PDF on Dec 12."""
 
     def pallet(self, **kw):
-        return dict({"item": "X", "category": "Produce", "storage": "Dry", "basis": "label", "days_left": 0}, **kw)
+        today = engine.date(2026, 12, 11)
+        p = dict({"item": "X", "category": "Produce", "storage": "Dry", "basis": "label", "days_left": 0}, **kw)
+        if p["basis"] == "label":
+            p["label_date"] = (today + engine.timedelta(days=p["days_left"])).isoformat()
+        engine.apply_donation_cutoff(p, today)
+        return p
 
     def test_a_past_date_is_not_always_outside_the_guideline(self):
         frozen = self.pallet(item="FROZEN MEALS ASST", category="Frozen prepared", storage="Frozen", days_left=-10)
         self.assertEqual(engine.guideline(frozen)["status"], "inside")       # 9 months past
         bread = self.pallet(item="BREAD ASST", category="Bakery", days_left=-2)
         self.assertEqual(engine.guideline(bread)["status"], "inside")        # 2 days past
-        self.assertEqual(engine.guideline(dict(bread, days_left=-3))["status"], "outside")
+        late = self.pallet(item="BREAD ASST", category="Bakery", days_left=-3)
+        self.assertEqual(engine.guideline(late)["status"], "outside")
         cheese = self.pallet(item="TEFAP CHEESE LOAF 2#", category="Dairy", storage="Refrigerated", days_left=-11)
         self.assertEqual(engine.guideline(cheese)["status"], "outside")      # 2 to 3 days before
 
@@ -190,6 +217,20 @@ class Offers(unittest.TestCase):
         total = sum(ln["cases"] for o in after["proposed"] for ln in o["lines"])
         self.assertEqual(total + after["numbers"]["cases_by"]["none"], after["numbers"]["cases"],
                          "every free case is planned or flagged")
+
+    def test_shortened_cutoff_blocks_existing_links_and_confirmation(self):
+        for accepted in (False, True):
+            with self.subTest(accepted=accepted):
+                app = App(DATA, Path(tempfile.mkdtemp()) / "state.json")
+                offer = app.approve(app.view()["proposed"][0]["partner_id"], "http://x")
+                if accepted:
+                    self.assertTrue(app.respond(offer, offer["lines"]))
+                app.set_date(offer["lines"][0]["pallet_id"], -1)
+                self.assertTrue(app.view()["offers"][0]["past_cutoff"])
+                self.assertFalse(app.respond(offer, offer["lines"]))
+                self.assertFalse(app.set_status(offer, "confirmed"))
+                self.assertEqual(app.view()["sheet"], [])
+                self.assertTrue(app.set_status(offer, "cancelled"))
 
     def test_partial_accept_keeps_what_was_taken(self):
         first = self.app.view()["proposed"][0]

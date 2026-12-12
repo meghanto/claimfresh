@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Same-Day Rescue</title>
+<title>ClaimFresh</title>
 <link rel="stylesheet" href="/design/civic-console.css">
 <style>
 /* Civic Console (design/README.md). The colours are repeated here so the page still reads if /design/ is not served. */
@@ -92,13 +92,20 @@ label.check{display:flex;align-items:center;gap:8px;min-height:48px;margin:0;fon
 .slider{display:flex;align-items:center;gap:10px;flex-wrap:wrap} .slider input{width:180px;padding:0;border:0}
 details{margin:6px 0} summary{cursor:pointer;font-weight:600;min-height:32px}
 .log{list-style:none;padding:0;margin:0} .log li{padding:5px 0;border-bottom:1px solid var(--line)}
+.inventory-check{display:flex;gap:4px;flex-wrap:wrap;align-items:center}.inventory-check .chip{font-size:12px;padding:0 6px}.inventory-check details{margin:0}.inventory-check summary{font-size:13px;min-height:auto;color:var(--blue)}.inventory-check .detail{margin:4px 0 0;font-size:13px;line-height:1.35;color:var(--dim);min-width:210px}
+.compact-going{font-size:14px;line-height:1.35;white-space:nowrap}
+.destinations details{margin:0}.destinations summary{min-height:22px;color:var(--blue);font-size:14px}
+.destinations .btn.small{background:none;border:0;box-shadow:none;padding:0;min-height:30px;text-decoration:underline;text-underline-offset:3px;font-size:14px}
+.inventory-check{max-width:365px}.inventory-check details[open]{flex-basis:100%}
+@media (pointer:fine){.inventory select{min-height:31px;font-size:13px;padding:3px 6px;border-width:1px}.inventory .chip{font-size:13px}.inventory .small{font-size:13px}}
+@media (pointer:coarse){.destinations summary,.destinations .btn.small{min-height:44px}}
 @media print{header,.tiles,.meter,nav,.note,.oneline,.credit,.noprint{display:none!important} body{background:#fff} .wrap{padding:0} .decide{position:static;max-height:none}}
 </style>
 </head>
 <body>
 <header>
   <span class="pic"><img src="/design/pictograms/home.svg" alt="" onerror="this.parentNode.style.display='none'"></span>
-  <div><h1>Same-Day Rescue</h1><div class="sub">Montgomery County Food Bank · for the Retail Sourcing Coordinator</div></div>
+  <div><h1>ClaimFresh</h1><div class="sub">Montgomery County Food Bank · for the Retail Sourcing Coordinator</div></div>
   <div class="grow"></div>
   <span class="chip" id="day"></span>
   <label class="sub" style="display:flex;align-items:center;gap:6px;margin:0">Time now
@@ -111,6 +118,7 @@ details{margin:6px 0} summary{cursor:pointer;font-weight:600;min-height:32px}
 </header>
 <div class="wrap">
   <p class="oneline">Nothing is sent automatically and nothing is written to Primarius. You approve each offer and send it yourself.</p>
+  <div id="cutoff-alert"></div>
   <div class="tiles" id="tiles"></div>
   <div class="meter" id="meter"></div>
   <nav id="tabs"></nav>
@@ -159,6 +167,8 @@ function render() {
   askToggle.setAttribute('aria-expanded', String(ask.open));
   askToggle.textContent = ask.open ? 'Close plan questions' : 'Ask about the plan';
   const N = S.numbers, c = N.cases_by, l = N.lbs_by;
+  const blocked = S.offers.filter(o => o.past_cutoff).length;
+  $('#cutoff-alert').innerHTML = blocked ? `<div class="note" style="margin-bottom:10px"><b>${blocked} ${blocked === 1 ? 'offer needs' : 'offers need'} review.</b> A pallet passed its cutoff. Replies are closed. Withdraw affected offers to release the other cases. <button class="btn small" data-tab="plan">Review offers</button></div>` : '';
   $('#tiles').innerHTML = [
     ['Needs to move', `${n(N.pallets)} pallets`, `${n(N.cases)} free cases · ${n(N.lbs)} lb`],
     ['Proposed', `${n(c.proposed)} cases`, 'waiting for your approval'],
@@ -223,7 +233,7 @@ async function askPlan(question) {
   ask.question = clean; ask.error = ''; ask.loading = true; renderAssistant();
   try {
     const r = await fetch('/api/ask', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({question: clean})});
-    if (r.status === 404) throw new Error('Restart the Same-Day Rescue server to enable plan questions.');
+    if (r.status === 404) throw new Error('Restart the ClaimFresh server to enable plan questions.');
     const body = await r.json();
     if (!r.ok || body.error) throw new Error(body.error || 'The plan question could not be completed.');
     ask.answer = {...body, asked_at: new Date().toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'})};
@@ -240,49 +250,70 @@ function useBy(p) {
   const u = p.days_left > 2 ? ['', `Within ${p.days_left} days`] : URGENT[Math.max(0, p.days_left)];
   return `<span class="chip ${u[0]}">${u[1]}</span><div class="small dim">${esc(p.basis)}</div>`;
 }
-function dateFix(p, always) {
-  if (p.basis_kind === 'label' && !always) return '';
+function dateFix(p) {
+
   // The cutoff is hard (staff, Dec 12): a look at the pallet can bring its date in, never push it out.
-  const sooner = [[1, 'Good through tomorrow'], [0, 'Today only'], [-1, 'Past its date']].filter(([v]) => v < p.days_left);
+  const sooner = [[1, 'Through tomorrow'], [0, 'Today only'], [-1, 'Past cutoff']].filter(([v]) => v < p.days_left);
   if (!sooner.length && p.basis_kind !== 'staff') return '';
-  return `<select class="small" style="margin-top:5px" data-date="${esc(p.id)}"><option value="">Bring the date in…</option>
+  return `<select class="small" style="margin-top:5px" data-date="${esc(p.id)}"><option value="">Shorten cutoff…</option>
     ${sooner.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}
     ${p.basis_kind === 'staff' ? '<option value="reset">Back to the cutoff</option>' : ''}</select>`;
 }
 function viewMove() {
+  const checkFirst = p => {
+    const notes = p.notes || [], flags = [];
+    const has = text => notes.some(x => x.startsWith(text));
+    if (p.basis_kind === 'estimate') flags.push(['warn', 'Verify estimate']);
+    if (has('Reported by staff')) flags.push(['serious', 'Not in Primarius']);
+    if (has('On the ordering portal')) flags.push(['serious', 'Check Primarius']);
+    if (has('Sorted box')) flags.push(['blue', 'Sorted item']);
+    if (has('Still on the dock')) flags.push(['blue', 'At dock']);
+    if (p.guideline?.status === 'outside') flags.unshift(['crit', 'Outside HFB guide']);
+    if (p.guideline?.status === 'no_date' && p.basis_kind !== 'estimate') flags.unshift(['warn', 'Verify label']);
+    if (p.guideline?.status === 'none') flags.unshift(['serious', 'Verify rule']);
+    const details = [...notes];
+    if (p.guideline?.status === 'outside') details.push(p.guideline.text);
+    else if (['inside', 'no_date', 'none'].includes(p.guideline?.status)) details.push(p.guideline.text);
+    return `<div class="inventory-check">${flags.length ? flags.map(([kind, text]) => `<span class="chip ${kind}">${text}</span>`).join('') : '<span class="small dim">HFB cutoff</span>'}
+      ${details.length ? `<details><summary>Why</summary><div class="detail">${details.map(esc).join('<br>')}</div></details>` : ''}</div>`;
+  };
+  const going = p => {
+    const destinations = p.going.map(g => `<div class="compact-going"><b>${esc(g.partner_id)}</b> · ${n(g.cases)} cases <span class="chip ${STATE[g.state][0]}">${STATE[g.state][1]}</span></div>`);
+    return destinations.slice(0, 1).join('') + (destinations.length > 1 ? `<details class="small"><summary>${destinations.length - 1} more</summary>${destinations.slice(1).join('')}</details>` : '');
+  };
   const rows = S.pallets.map(p => `<tr>
-    <td>${useBy(p)}${dateFix(p)}</td>
+    <td style="white-space:nowrap">${useBy(p)}${dateFix(p)}</td>
     <td><b>${esc(p.item)}</b><div class="small dim">${esc(p.id)} · ${esc(p.location)} · ${esc(p.source)}</div></td>
     <td>${esc(p.storage)}</td>
     <td class="n"><b>${n(p.free)}</b><div class="small dim">of ${n(p.on_hand)}${p.promised ? `, ${n(p.promised)} promised` : ''}<br>${n(p.lbs)} lb</div></td>
-    <td class="small">${p.notes.map(esc).join('<br>')}${['inside', 'outside'].includes(p.guideline.status) ? `<br><span class="dim">${esc(p.guideline.text)}</span>` : ''}</td>
-    <td>${p.going.map(g => `<p class="going"><b>${esc(g.partner_id)}</b> · ${n(g.cases)} cases <span class="chip ${STATE[g.state][0]}">${STATE[g.state][1]}</span></p>`).join('')}
+    <td>${checkFirst(p)}</td>
+    <td class="destinations">${going(p)}
         ${p.unplaced ? `<p class="going"><span class="chip crit">No home yet</span> ${n(p.unplaced.cases)} cases. ${esc(p.unplaced.reason)}</p>` : ''}
         <button class="btn quiet small" data-act="manual" data-id="${esc(p.id)}" data-free="${p.free}">Placed another way</button></td></tr>`).join('');
   const changes = S.date_changes.map(d => `<li><b>${esc(d.id)}</b> ${esc(d.item)}: now ${esc(d.now)}
     <button class="btn quiet small" data-act="undodate" data-id="${esc(d.id)}">Undo</button></li>`).join('');
   const G = {inside: ['good', 'Inside the guideline'], outside: ['crit', 'Outside the guideline'], no_date: ['', 'No label date'], none: ['', 'No rule for this food']};
   const past = S.past.map(p => `<tr><td><b>${esc(p.item)}</b><div class="small dim">${esc(p.id)} · ${esc(p.location)}</div></td><td>${esc(p.storage)}</td>
-    <td class="n">${Math.abs(p.days_left)} days past<div class="small dim">${esc(p.basis)}</div></td><td class="n">${n(p.free)}<div class="small dim">${n(p.lbs)} lb</div></td>
+    <td class="n">${Math.abs(p.days_left)} ${p.days_left === -1 ? 'day' : 'days'} past<div class="small dim">${esc(p.basis)}</div></td><td class="n">${n(p.free)}<div class="small dim">${n(p.lbs)} lb</div></td>
     <td class="small"><span class="chip ${G[p.guideline.status][0]}">${G[p.guideline.status][1]}</span> ${esc(p.guideline.text)}</td>
-    <td>${dateFix(p, true)}</td></tr>`).join('');
-  const gcount = k => S.past.filter(p => p.guideline.status === k);
-  const glbs = k => gcount(k).reduce((a, p) => a + p.lbs, 0);
+    <td>${dateFix(p)}</td></tr>`).join('');
+  const provisional = S.past.filter(p => ['none', 'no_date'].includes(p.guideline.status)).length;
+
   return `<p class="dim small" style="margin-top:0">Staff already place short-life food by phone and at mobile markets. Record that here with "Placed another way", so the plan leaves it alone and the food bank can see how much each route moves.</p>
-    <div class="box"><table><tr><th>Use by</th><th>Food</th><th>Storage</th><th class="n">Free cases</th><th>Check first</th><th style="min-width:270px">Where it is going</th></tr>${rows}</table></div>
+    <div class="box"><table class="inventory"><tr><th>Cutoff</th><th>Food</th><th>Storage</th><th class="n">Free cases</th><th>Check first</th><th style="min-width:220px">Where it is going</th></tr>${rows}</table></div>
     ${changes ? `<p class="small" style="margin:10px 0 4px"><b>Dates corrected by staff today</b></p><ul class="log small">${changes}</ul>` : ''}
     <details ${S.past.length ? 'open' : ''}><summary>Past its cutoff: ${S.past.length} pallets. The cutoff is hard, so these stay off the plan.</summary>
-    <div class="note" style="margin-top:8px">Houston Food Bank's date-label sheet says a date is about <b>quality, not safety</b> (infant formula is the exception), and that food past its date should be safe if it was stored properly.
-      Of these ${S.past.length} pallets, <b>${gcount('inside').length} (${n(glbs('inside'))} lb) are still inside Houston Food Bank's donation guideline</b>, ${gcount('outside').length} are outside it, and ${gcount('none').length + gcount('no_date').length} have no rule or no label date.
-      Montgomery County Food Bank staff told us their cutoffs are hard, so the app never offers these and has no way to bring one back. The guideline is shown for reference.<br>
+    <div class="note" style="margin-top:8px">ClaimFresh uses <b>Houston Food Bank’s donation guideline</b> to calculate the cutoff from the product and its label date. Staff can shorten that window.
+      When the rule or label date is missing, staff must verify the provisional date. <b>${provisional} of ${S.past.length} pallets have provisional dates.</b><br>
+
       <b>Signs that food is spoiled:</b> ${S.spoiled_signs.map(esc).join('; ')}.</div>
     <div class="box"><table><tr><th>Food</th><th>Storage</th><th class="n">Date</th><th class="n">Free cases</th><th>Houston Food Bank's donation guideline</th><th>Changed by staff</th></tr>${past}</table></div></details>`;
 }
 
 function lineTable(lines, withAccepted) {
-  return `<table><tr><th class="n">Cases</th><th>Food</th><th>Pallet</th><th>Use</th>${withAccepted ? '<th class="n">Accepted</th>' : ''}</tr>
+  return `<table><tr><th class="n">Cases</th><th>Food</th><th>Pallet</th><th>Distribute</th>${withAccepted ? '<th class="n">Accepted</th>' : ''}</tr>
     ${lines.map(l => `<tr><td class="n">${n(l.cases)}</td><td>${esc(l.item)} <span class="dim">(${esc(l.storage.toLowerCase())})</span>${l.arrives ? `<div class="small dim">reaches the dock ${esc(l.arrives)}</div>` : ''}</td><td>${esc(l.pallet_id)}</td>
-      <td>${esc(l.use_by)}${l.estimated ? ' <span class="dim">(estimate)</span>' : ''}</td>${withAccepted ? `<td class="n">${l.accepted === null ? '' : n(l.accepted)}</td>` : ''}</tr>`).join('')}</table>`;
+      <td>${esc(l.use_by)}${l.estimated ? ' <span class="dim">(estimate)</span>' : l.verify_rule ? ' <span class="chip warn">Verify rule</span>' : ''}</td>${withAccepted ? `<td class="n">${l.accepted === null ? '' : n(l.accepted)}</td>` : ''}</tr>`).join('')}</table>`;
 }
 let rulesOpen = false;  // the rules panel stays as the coordinator left it when the plan is redrawn
 document.addEventListener('toggle', e => { if (e.target.id === 'rules') rulesOpen = e.target.open; }, true);
@@ -318,11 +349,14 @@ function viewPlan() {
     ${lineTable(o.lines)}
     <div class="row"><button class="btn ${i === 0 ? 'primary' : ''}" data-act="approve" data-id="${esc(o.partner_id)}">Approve and draft the offer</button>
       <button class="btn small" data-act="ask-suggest" data-question="Why is ${esc(o.partner_id)} a proposed recipient?">Ask why this partner</button></div></div>`;
-  const checks = S.offers.filter(o => o.status === 'accepted').map((o, i) => `<div class="card">
+  const checks = S.offers.filter(o => o.status === 'accepted' && !o.past_cutoff).map((o, i) => `<div class="card">
     <div class="head mid">${pic('accepted', 'green')}<h3>${esc(o.partner_id)}</h3>
       <span class="dim">accepted ${n(o.lines.reduce((a, l) => a + (l.accepted || 0), 0))} of ${n(sum(o.lines))} cases</span></div>
     <button class="btn ${!queue.length && i === 0 ? 'primary' : ''}" data-act="confirm" data-id="${esc(o.id)}">I checked Primarius: put it on the warehouse sheet</button></div>`).join('');
-  const out = S.offers.map(o => {
+  const out = [...S.offers].sort((a, b) => Number(b.past_cutoff) - Number(a.past_cutoff)).map(o => {
+    if (o.past_cutoff) return `<div class="card"><b>${esc(o.partner_id)}</b> <span class="chip crit">Past cutoff</span>
+      <p>This offer includes a pallet past its cutoff. The partner link is closed. Withdraw the offer to replan the remaining cases.</p>
+      <button class="btn small" data-act="cancel" data-id="${esc(o.id)}">Withdraw</button></div>`;
     const st = STATUS[o.status];
     const took = o.lines.reduce((a, l) => a + (l.accepted || 0), 0), asked = sum(o.lines);
     return `<div class="card">
@@ -345,7 +379,7 @@ function viewPlan() {
           <button class="btn small" data-act="cancel" data-id="${esc(o.id)}">Withdraw</button></div>` : ''}
     </div>`;
   }).join('');
-  const OVER = {inside: 'Houston Food Bank\'s guideline would still take it', outside: 'Too close to its date for Houston Food Bank', no_date: 'No label date: Houston Food Bank does not take undated items', none: 'No Houston Food Bank rule for this food'};
+  const OVER = {inside: 'Within the donation window. Confirm with Houston Food Bank.', outside: 'Past the donation cutoff', no_date: 'Check the label date with staff', none: 'No matching donation rule. Check with staff.'};
   const none = S.pallets.filter(p => p.unplaced).map(p => `<tr><td>${useBy(p)}</td><td><b>${esc(p.item)}</b><div class="small dim">${esc(p.id)}</div></td>
     <td class="n">${n(p.unplaced.cases)}</td><td>${esc(p.unplaced.reason)}</td>
     <td class="small">${OVER[p.guideline.status]}${p.guideline.rule ? `<div class="dim">${esc(p.guideline.row)}: ${esc(p.guideline.rule)}</div>` : ''}</td></tr>`).join('');
@@ -393,7 +427,7 @@ function viewPlan() {
         <p class="small dim" style="margin:0">These are offers, not acceptances.</p></div>
       <h2 style="margin-top:14px">Offers out (${S.offers.length})</h2>
       ${out || '<p class="dim">No offers yet. Approve a proposed offer to draft its message and get the partner\'s link.</p>'}
-      ${none ? `<h2 class="withpic" style="margin-top:14px">${pic('no-home', 'red')} No home yet</h2><div class="box"><table><tr><th>Use by</th><th>Food</th><th class="n">Cases</th><th>Why</th><th>Overflow to Houston Food Bank?</th></tr>${none}</table></div>` : ''}
+      ${none ? `<h2 class="withpic" style="margin-top:14px">${pic('no-home', 'red')} No home yet</h2><div class="box"><table><tr><th>Cutoff</th><th>Food</th><th class="n">Cases</th><th>Why</th><th>Overflow to Houston Food Bank?</th></tr>${none}</table></div>` : ''}
       ${rules}
     </div><div class="decide">
       <div class="row" style="margin:0 0 4px"><h2 style="margin:0">What you decide</h2><span class="grow"></span>
@@ -426,7 +460,7 @@ function viewIncoming() {
       ${trucks || '<p class="dim">No store pickups on today\'s delivery sheet.</p>'}
     </div><div>
       <h2>Off the trucks: where it can go</h2>
-      ${landed ? `<div class="box"><table><tr><th>Use by</th><th>Food</th><th>Where it can go</th></tr>${landed}</table></div>
+      ${landed ? `<div class="box"><table><tr><th>Cutoff</th><th>Food</th><th>Where it can go</th></tr>${landed}</table></div>
         <p class="small dim">Approve the offers on the "Plan and offers" tab. Trucks start moving at ${esc(S.trucks_start)} and take ${S.settings.load_minutes} minutes to load, so food for tomorrow's routes has to be staged before then.</p>`
         : '<p class="dim">Nothing has rolled in yet.</p>'}
     </div></div>
@@ -469,7 +503,7 @@ function viewIncoming() {
         <button class="btn" data-act="addincoming">Add it to today's plan</button>` : ''}
     </div><div>
       <h2>Reported today (${S.incoming.length})</h2>
-      ${list ? `<div class="box"><table><tr><th>Use by</th><th>Food</th><th>Storage</th><th class="n">Cases</th><th></th></tr>${list}</table></div>
+      ${list ? `<div class="box"><table><tr><th>Cutoff</th><th>Food</th><th>Storage</th><th class="n">Cases</th><th></th></tr>${list}</table></div>
         <p class="small dim">When the next Primarius export shows these pallets, remove them here so they are not counted twice.</p>` : '<p class="dim">Nothing reported yet.</p>'}
     </div></div>`;
 }
@@ -524,7 +558,7 @@ document.addEventListener('click', async e => {
       const offer = S.offers.find(o => o.id === id);
       const preview = await api(`/api/offers/${id}/preview-reply`, {text});
       t.disabled = false; t.textContent = 'Read the reply';
-      if (preview.error === 'not found') { alert('Restart the Same-Day Rescue server to enable reply review.'); return; }
+      if (preview.error === 'not found') { alert('Restart the ClaimFresh server to enable reply review.'); return; }
       if (preview.error) { alert(preview.error); return; }
       const amounts = preview.lines.map((line, i) =>
         `${offer.lines[i].item} (${line.pallet_id}) — ${line.cases} of ${offer.lines[i].cases} cases`);
