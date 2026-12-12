@@ -6,6 +6,34 @@ A partner is already coming to the dock at 8:30 AM. They have a cooler and distr
 
 ClaimFresh finds opportunities like this for the Retail Sourcing Coordinator. If the partner can take only nine cases, the coordinator sees which nine, and the planner looks for another home for the remaining two.
 
+## Follow one pickup from offer to warehouse
+
+### 1. Find room on a scheduled pickup
+
+In **Today**, select **P-040** in the queue. The Conroe pantry is picking up order **SO900596** at 8:30 AM and distributing food at 1 PM. The order is already picked, so the warehouse would stage the extra food separately for the same trip.
+
+Review the four cases of deli meals and seven cases of berries. The pantry has a cooler, but the berries carry a **Verify rule** flag. Staff need to check the product and date before approving the draft. Staff choose how to share it.
+
+![Today shows P-040 selected in the queue, the 11-case add-on in the center, and the pickup, storage and date checks on the right.](docs/screenshots/today.png)
+
+### 2. Let the partner choose quantities
+
+On the partner page, reduce the deli meals from four cases to two, leave all seven cases of berries selected and choose **Accept 9 cases**. The partner can reply in English or Spanish without an account.
+
+<img src="docs/screenshots/reply.png" width="320" alt="Partner reply for the 8:30 AM pickup with two cases of deli meals and seven cases of berries selected.">
+
+### 3. Confirm what the warehouse should stage
+
+**Today** shows the nine accepted cases. The other two deli cases go back into planning immediately. Confirm pickup and receiving space with the partner, select **Record checks**, then verify the order in Primarius. **Confirm and continue** adds the nine cases to the warehouse sheet and opens the next offer.
+
+<img src="docs/screenshots/review.png" width="520" alt="Coordinator review shows nine accepted cases, two returned to planning, and the final Primarius confirmation button.">
+
+### 4. Hand the pick list to the warehouse
+
+Open **Warehouse sheet** and select **Print**. For this pickup, staff pull **two cases from C-15-3** and **seven from C-17-3**. Both rows reference the same order. The original 70 cases stay on the existing Primarius order.
+
+![Warehouse sheet for SO900596 with pallet IDs, rack locations, accepted quantities and staff checks for both items.](docs/screenshots/warehouse.png)
+
 ## Try it
 
 From the repository root, run the following with Python 3. The sample data is included. The planner runs without an API key.
@@ -16,10 +44,9 @@ python3 rescue/app.py
 
 Open [localhost:8765](http://localhost:8765). To rehearse with separate records, run `python3 rescue/app.py --port 8784 --state /tmp/claimfresh-demo.json` and open [localhost:8784](http://localhost:8784).
 
-1. Open **What needs to move**. The first deli pallet has 54 cases on hand. Ten are already promised, leaving 44 available. Expand **Why** to see how the cutoff was calculated.
-2. In **Plan and offers**, find **P-040**. Review the existing pickup, distribution time and cooler, then approve the 11-case draft. Staff choose how to share the message.
-3. Open **the partner’s page**. Reduce the deli meals from four cases to two and accept all seven cases of berries. The partner can reply in English or Spanish without an account.
-4. Return to the plan. The partner has accepted nine cases. The other two are available for reassignment. After checking Primarius, confirm the placement and open the **Warehouse sheet** for pallet IDs, rack locations and quantities.
+To follow the screenshots, open [Today in demo mode](http://localhost:8784/?demo=1) on the separate server. The embedded partner page lets you play both roles without sending a message.
+
+To see where the quantities come from, open **Inventory**. The first deli pallet has 54 cases on hand. Ten are already promised, leaving 44 available. Expand **Why** to see how the cutoff was calculated.
 
 ## What happens when the plan changes?
 
