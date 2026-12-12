@@ -167,6 +167,51 @@ header [data-act=settings]{background:transparent;color:#fff;border:1px solid #a
 .group-summary .chip{font-size:13px;border-width:1px}
 @media(min-width:1100px){.group-summary{display:grid;grid-template-columns:1.6fr 1fr .85fr 1fr 1.4fr .65fr 1fr;gap:10px}.group-summary .chip{justify-self:start}.group-summary b{font-size:15px}.group-summary>span:nth-last-child(4){grid-column:4}.group-summary>span{font-size:14px}}
 @media(max-width:650px){.tiles .tile{flex:1 0 32%;padding:5px 9px}.tile .value{font-size:16px}.group-summary{gap:5px 9px;font-size:14px}.group-summary>b{width:100%}}
+#desk[hidden]{display:none}
+.working .tiles,.working .weights,.working .credit,.working #flow .flow-head,.working #view{display:none}
+.working .wrap{max-width:1700px;padding:0 22px 12px}
+.working nav{margin-bottom:0;border-bottom:1px solid #afc2cb}
+.working nav .on{border:0;border-bottom:4px solid var(--blue);background:transparent;color:var(--blue);margin:0}
+#worktop{display:flex;align-items:center;gap:20px;padding:14px 0}
+#worktop h2{margin:0;font-size:23px;line-height:1.2}
+#worktop span,.receipt{font-size:15px;color:var(--dim)}
+.receipt{flex:1;text-align:right}.receipt b{color:var(--good)}
+#workGrid{display:grid;grid-template-columns:24% minmax(0,1fr);border:1px solid #9bb1bc;border-radius:12px;background:white;overflow:hidden;height:calc(100dvh - 218px);min-height:500px}
+#worklist{overflow:auto;border-right:1px solid #a3b8c4;background:#f7fafa}
+#worklist h3{padding:11px 15px;background:#e3ebef;font-size:16px;position:sticky;top:0;border-bottom:1px solid #bbcbd4}
+.job{cursor:pointer;display:grid;grid-template-columns:1fr auto;gap:4px;font:inherit;color:var(--ink);text-align:left;background:white;border:0;border-bottom:1px solid #d0dde2;width:100%;padding:13px 14px}
+.job small{font-size:14px;color:var(--dim)}.job>:nth-child(even){text-align:right}.job:hover{background:#eff6fa}
+.job[aria-pressed=true]{background:#e0effb;box-shadow:inset 5px 0 var(--blue);color:#034d7f}
+.job[aria-pressed=true] small{color:#034d7f}
+.working #flow{position:static;inset:auto;box-shadow:none;border-radius:0;max-height:none;width:100%;max-width:none;height:100%;min-width:0;margin:0;overflow:hidden}
+.working #flow-body{height:100%;grid-template-columns:minmax(0,1.35fr) minmax(335px,1fr)}
+.working #flow-info,.working #flow-side{max-height:100%;min-height:0;overflow:auto;padding:18px}
+.working #flow-info h2{font-size:24px;line-height:1.15}
+.working #flow-info table{font-size:15px}
+.working #flow-info td,.working #flow-info th{padding:6px;white-space:normal}
+.working #flow-side{background:#eff5f4;border-left:1px solid #cadcd8}
+.working #flow-side ul{padding-left:20px}
+.working #flow-side:has(iframe){padding:9px}
+.working #flow-side iframe{height:calc(100% - 45px);min-height:390px}
+.working #flow-info .btn{min-height:48px}
+.working #flow-side h3{font-size:18px}
+.working #flow-side .small{font-size:15px}
+.working #flow-info p{margin:8px 0}
+.working #flow-info .primary{margin-top:8px}
+.pad{padding:15px}
+@media(max-width:1100px){#workGrid{grid-template-columns:30% 70%}.working #flow-body{display:block;overflow:auto}.working #flow-info,.working #flow-side{max-height:none}.working #flow-side iframe{height:600px}.job{grid-template-columns:1fr}.job>:nth-child(even){text-align:left}.job small:last-child{display:none}}
+@media(max-width:700px){#workGrid{display:block;height:auto}#worklist{max-height:220px}#worktop{flex-wrap:wrap;gap:8px}.working .wrap{padding:0 8px}#worktop .receipt{text-align:left}.working #flow{height:auto}.job{grid-template-columns:1fr auto}.job small:last-child{display:block}}
+.working #flow-info>.btn.primary{position:sticky;bottom:0;z-index:2;box-shadow:0 3px 0 #0c4029,0 12px 0 12px white,0 -5px 0 5px white}
+.working #flow-info{scroll-padding-bottom:90px}
+.working #flow-info .chip{white-space:normal}
+.working #flow-info .primary:disabled{opacity:1;background:#e5ece8;color:#4f6358;border-color:#94a69b}
+.working #flow-info .small{font-size:15px}
+.working #flow-info .order-context{padding:8px 12px}
+.working #flow-info h2{margin-top:8px}
+.working #flow-info table{margin:10px 0}
+.job small:last-child{font-variant-numeric:tabular-nums}
+.working .receipt b{display:inline-block;background:var(--good-bg);padding:8px 12px;border-radius:7px}
+@media(max-height:800px) and (min-width:1101px){.working #flow-info,.working #flow-side{padding:13px}.working #flow-info p{margin:5px 0}.working #flow-info h2{font-size:21px}.working #flow-info td{padding:4px 5px}.working #flow-side:has(iframe){padding:6px}}
 </style>
 </head>
 <body>
@@ -196,6 +241,7 @@ header [data-act=settings]{background:transparent;color:#fff;border:1px solid #a
   <details class="weights noprint"><summary>Weight breakdown</summary><div class="meter" id="meter"></div></details>
   <nav id="tabs"></nav>
   <section id="assistant" class="noprint" aria-label="Decision assistant" aria-live="polite"></section>
+  <section id="desk" hidden><div id="worktop"></div><div id="workGrid"><aside id="worklist"></aside></div></section>
   <main id="view"></main>
 </div>
 <dialog id="capacity-editor" aria-label="Partner surplus limit"></dialog>
@@ -206,7 +252,7 @@ header [data-act=settings]{background:transparent;color:#fff;border:1px solid #a
 <footer class="credit">Pictograms: OpenMoji (openmoji.org), CC BY-SA 4.0.</footer>
 <script>
 let order = {partner_id: '', kind: 'pickup', day: 0, time: '08:30'};
-let S = null, tab = location.hash.slice(1) || 'move', note = {text: '', read: null}, replyOpen = {}, busy = false;
+let S = null, tab = location.hash.slice(1) || 'today', note = {text: '', read: null}, replyOpen = {}, busy = false;
 let ask = {open: false, question: '', answer: null, error: '', loading: false};
 const $ = s => document.querySelector(s);
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -217,7 +263,7 @@ async function api(path, body) {
 }
 async function refresh(force) {
   const s = await api('/api/state');
-  if (force || !S || s.version !== S.version) { S = s; render(); if ($('#flow').open) drawFlow(); }
+  if (force || !S || s.version !== S.version) { S = s; render(); if (tab!=='today' && $('#flow').open) drawFlow(); }
   else { S.claude = s.claude; renderClaudeStatus(); }
 }
 const typing = () => ['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement?.tagName);
@@ -265,12 +311,13 @@ function render() {
   $('#meter').innerHTML = `<span class="small dim">Today's ${n(N.lbs)} lb of short-life food</span>
     <div class="bar">${parts.filter(p => p[1] > 0).map(p => `<span style="flex:${p[1]};background:${p[2]}" title="${p[0]}: ${n(p[1])} lb"></span>`).join('')}</div>
     <div class="legend">${parts.map(p => `<span><i style="background:${p[2]}"></i>${p[0]} <b>${n(p[1])} lb</b></span>`).join('')}</div>`;
-  const tabs = [['move', 'Inventory', N.pallets, 'short-date'], ['plan', 'Plan and offers', S.proposed.length + S.offers.filter(o => o.status === 'sent').length, 'message'],
+  const tabs = [['today','Today',workList().length,'distribution-day'],['move', 'Inventory', N.pallets, 'short-date'], ['plan', 'Plan and offers', S.proposed.length + S.offers.filter(o => o.status === 'sent').length, 'message'],
     ['incoming', 'Trucks and orders', S.trucks.filter(t => !t.rolled_in).length + S.incoming.length + S.new_orders.length, 'truck'],
     ['sheet', 'Warehouse sheet', S.sheet.length, 'warehouse-sheet'], ['learned', 'History', S.learned.length, 'partner']];
   $('#tabs').innerHTML = tabs.map(t => `<button class="${tab === t[0] ? 'on' : ''}" data-tab="${t[0]}"><img src="/design/pictograms/${t[3]}.svg" alt="" onerror="this.style.display='none'">${t[1]} <span class="count">${t[2]}</span></button>`).join('');
   renderAssistant();
-  $('#view').innerHTML = {move: viewMove, plan: viewPlan, incoming: viewIncoming, sheet: viewSheet, learned: viewLearned}[tab]();
+  renderDesk();
+  $('#view').innerHTML = {today:()=>'',move: viewMove, plan: viewPlan, incoming: viewIncoming, sheet: viewSheet, learned: viewLearned}[tab]();
 }
 
 function renderAssistant() {
@@ -708,6 +755,64 @@ function viewLearned() {
 
 let flow = null;
 const rehearsal = new URLSearchParams(location.search).get('demo') === '1';
+let selected='', receipt='', scrollQueue=0;
+function workList(){
+  const now=mins(S.settings.plan_time);
+  const jobs=[...S.offers.filter(o=>['accepted','sent'].includes(o.status)),...S.proposed].map(o=>{
+    const due=mins(o.respond_by||o.answer_by);
+    const rank=o.past_cutoff?0:o.status==='accepted'?1:o.status==='sent'?(due<=now?2:4):3;
+    return {o,key:o.id||o.partner_id,due,rank};
+  });
+  return jobs.sort((a,b)=>a.rank-b.rank||a.due-b.due);
+}
+function desk(){
+  const jobs=workList();
+  const selectedJob=jobs.find(j=>j.key===selected)||jobs[0];
+  const finished=S.offers.filter(o=>o.status==='confirmed');
+  const cases=S.sheet.reduce((s,l)=>s+l.cases,0);
+  const top=$('#worktop');
+  top.innerHTML=`<div><h2>Today’s placements</h2><span>${S.proposed.length} to review · ${jobs.filter(j=>j.rank===4).length} waiting · ${finished.length} confirmed</span></div>
+  <div class="receipt" role="status">${receipt?`<b>✓ ${esc(receipt)}</b>`:'Sample morning · Staff send each offer manually.'}</div>
+  <button class="btn small" data-tab="sheet">Warehouse sheet · ${cases} cases</button>`;
+  const list=$('#worklist');
+  scrollQueue=list.scrollTop;
+  list.innerHTML=jobs.map(({o,key,due,rank},i)=>{
+    const label=['Past cutoff','Check acceptance','Reply overdue','Review offers','Awaiting reply'][rank];
+    const how={extra:'Extra pickup',pickup:'Pickup add-on',delivery:'Delivery',truck:'Market drop',nextday:'Later pickup'}[o.trip_kind||o.trip?.kind];
+    const qty=o.lines.reduce((s,l)=>s+(o.status==='accepted'?l.accepted:l.cases),0);
+    return `${!i||jobs[i-1].rank!==rank?`<h3>${label} · ${jobs.filter(j=>j.rank===rank).length}</h3>`:''}
+    <button class="job" aria-pressed="${key===selectedJob.key}" data-act="pick-job" data-id="${esc(key)}">
+      <span><b>${esc(o.partner_id)}</b> · ${esc(o.town)}</span><strong>${qty} ${qty===1?'case':'cases'}</strong>
+      <small>${esc(how)}</small><small>${rank===1?'Accepted':rank===0?'Review':esc(o.respond_by||o.answer_by)}</small></button>`;
+  }).join('')||'<p class="pad">No open offers.</p>';
+  list.scrollTop=scrollQueue;
+  const el=list.querySelector('[aria-pressed=true]');
+  if(el && selectedJob.rank!==4){const offset=el.getBoundingClientRect().top-list.getBoundingClientRect().top;if(offset<40||offset+el.offsetHeight>list.clientHeight)list.scrollTop+=offset-45}
+  if(!selectedJob){
+    selected='';flow=null;$('#flow-info').innerHTML='<h2>Queue complete</h2><p>Open the warehouse sheet to review confirmed placements.</p>';$('#flow-side').innerHTML='';return;
+  }
+  const {o,key}=selectedJob;
+  if(selected!==key||!flow){
+    selected=key;flow={partner:o.partner_id,offerId:o.id,preview:true,version:S.version};
+    $('#flow-side').innerHTML='';$('#flow-info').scrollTop=0;$('#flow-side').scrollTop=0;
+  }
+  if(o.past_cutoff){
+    $('#flow-info').innerHTML=`<h2>${esc(o.partner_id)} · Past cutoff</h2><p>Review the affected pallet in Primarius. The partner link has closed.</p><button class="btn" data-act="flow-cancel">Withdraw offer</button>`;
+    $('#flow-side').innerHTML='';return;
+  }
+  drawFlow();
+}
+function renderDesk(){
+  const active=tab==='today';
+  document.body.classList.toggle('working',active);
+  $('#desk').hidden=!active;
+  if(active){
+    if ($('#flow').parentElement.id!=='workGrid') $('#workGrid').append($('#flow'));
+    $('#flow').open=true;desk();
+  }else if($('#flow').parentElement.id==='workGrid'){
+    $('#flow').close();document.body.append($('#flow'));selected='';flow=null;
+  }
+}
 function showFlow(partner, offerId) {
   flow = {partner, offerId, preview:rehearsal, version:S.version};
   $('#flow-side').innerHTML = '';
@@ -728,7 +833,7 @@ function adjustmentForm(o, action) {
     <div class="row">${action('back','Cancel edit')}</div>`;
 }
 function handoff(o, action) {
-  if (o.transport_confirmed && o.receiving_confirmed) return `<p class="chip good">Transport and receiving space confirmed</p>${action('confirm','I checked Primarius · Open warehouse sheet',true)}`;
+  if (o.transport_confirmed && o.receiving_confirmed) return `<p class="chip good">Transport and receiving space confirmed</p>${action('confirm',tab==='today'?'I checked Primarius · Confirm and continue':'I checked Primarius · Open warehouse sheet',true)}`;
   const mode={delivery:'Dispatch confirmed truck space and the stop',truck:'Dispatch confirmed the market drop and space',pickup:'Partner confirmed the scheduled pickup',extra:'Partner confirmed the extra trip',nextday:'Partner confirmed the pickup date'};
   return `<fieldset class="handoff"><legend>Before warehouse release</legend>
     <label class="check"><input type="checkbox" id="transport-ok" ${o.transport_confirmed?'checked':''}>${mode[o.trip_kind]||'Transport confirmed'}</label>
@@ -776,6 +881,7 @@ function drawFlow() {
     ${proposed ? '<p class="small">Check available cases, product condition and partner capacity. Approval creates a draft. Staff send it separately.</p>'+action('approve',o.trip.order?.order_no?'Approve and draft add-on':'Approve and draft offer',true) : ''}
     ${sent ? `<details><summary>Message to send</summary><textarea readonly class="msg">${esc(o.message)}</textarea></details>
     <p class="small">Share the draft manually. This local link works on this computer.</p>
+    ${tab==='today' && workList().some(j=>j.key!==selected && j.rank<4) ? '<button class="btn small" data-act="flow-plan">Keep waiting · Review next offer</button>' : ''}
     <div class="row">${!flow.preview?action('preview','Open live partner page'):''}${action('expire','No reply: move on')}${action('cancel','Withdraw')}</div>` : ''}
     ${o.reply_note?`<p>Partner note · ${esc(o.reply_note)}</p>`:''}
     ${accepted ? review+handoff(o, action) : ''}
@@ -830,17 +936,24 @@ async function flowAction(key) {
     if (!res.ok) alert('The offer changed. Review the latest reply before recording checks.');
     return;
   }
+  if(key==='plan' && tab==='today'){selected='';flow=null;desk();return}
   if (key!=='plan') {
     if (key==='approve') {
       const result=await api('/api/offers',{partner_id:flow.partner,review_version:flow.version});
       if (!result.id) {dialog.close();await refresh(true);alert(result.error || 'Review the updated plan.');return}
       flow.offerId=result.id;
+      if(tab==='today') selected=result.id;
     } else {
+      const prior=S.offers.find(o=>o.id===flow.offerId);
       const result=await api('/api/offers/'+flow.offerId+'/'+key,{});
+      if(result.ok && tab==='today' && prior){
+        receipt=prior.partner_id+(key==='confirm'?' · '+prior.lines.reduce((s,l)=>s+l.accepted,0)+' cases added to the warehouse sheet':' · Offer closed. Remaining cases replanned.');
+        selected='';flow=null;
+      }
       if (!result.ok) {await refresh(true);return}
     }
     await refresh(true);
-    if (key==='approve') return;
+    if (key==='approve'||tab==='today') return;
   }
   dialog.close();tab=key==='confirm'?'sheet':'plan';history.replaceState(null,'','#'+tab);render();$('#tabs').scrollIntoView();
 }
@@ -849,9 +962,10 @@ document.addEventListener('click', async e => {
   if (!t) return;
   if (t.dataset.tab) { tab = t.dataset.tab; history.replaceState(null, '', '#' + tab); return render(); }
   const act = t.dataset.act, id = t.dataset.id;
-  if (busy && act?.startsWith('flow-')) return;
+  if (busy && (act?.startsWith('flow-')||act==='pick-job')) return;
   busy = true;
   try {
+    if(act==='pick-job'){if(selected!==id){selected=id;flow=null;desk()}return}
     if (act==='settings') return $('#preferences').showModal();
     if (act==='settings-close') return $('#preferences').close();
     if (act==='discard-limit') {ask.answer=null;ask.question='';return renderAssistant()}
@@ -954,7 +1068,7 @@ document.addEventListener('click', async e => {
       if (!confirm('Clear today\'s offers, replies and reported food?')) return;
       $('#preferences').close();await api('/api/reset', {}); replyOpen = {}; note = {text:'', read:null};
       ask = {open:false, question:'', answer:null, error:'', loading:false};
-      tab='move';history.replaceState(null,'','#move');window.scrollTo(0,0);
+      receipt='';selected='';flow=null;tab='today';history.replaceState(null,'','#today');window.scrollTo(0,0);
     }
     await refresh(true);
   } finally { busy = false; }
