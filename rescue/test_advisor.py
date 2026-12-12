@@ -77,6 +77,29 @@ class AdvisorTest(unittest.TestCase):
         self.assertEqual(before, self.app.state)
         self.assertFalse(self.app.state_path.exists())
 
+    def test_local_surplus_change_returns_preview_without_mutation(self):
+        before = copy.deepcopy(self.app.state)
+        with patch("claude_help._ask", side_effect=RuntimeError("Offline")):
+            result = advisor.answer(self.app, "Set P-040 to 100 lb")
+        self.assertEqual(result["change"], {"partner_id": "P-040", "pounds": 100})
+        self.assertIn("11 → 4", result["facts"][0])
+        self.assertEqual(before, self.app.state)
+        self.assertFalse(self.app.state_path.exists())
+
+    def test_local_surplus_restore_returns_null_change_without_mutation(self):
+        before = copy.deepcopy(self.app.state)
+        with patch("claude_help._ask", side_effect=RuntimeError("Offline")):
+            result = advisor.answer(self.app, "Restore P-040 to its estimated limit")
+        self.assertEqual(result["change"], {"partner_id": "P-040", "pounds": None})
+        self.assertEqual(before, self.app.state)
+
+    def test_surplus_change_requires_exact_partner_and_explicit_pounds(self):
+        with patch("claude_help._ask", side_effect=RuntimeError("Offline")):
+            with self.assertRaises(ValueError):
+                advisor.answer(self.app, "Set P-040 to 100 cases")
+            with self.assertRaises(ValueError):
+                advisor.answer(self.app, "Set P-040 and P-041 to 100 lb")
+
     def test_model_selects_a_tool_and_cannot_supply_totals(self):
         question = "Suppose P-040 can take only three cases total."
         with patch("claude_help._ask", return_value=parsed(

@@ -92,6 +92,7 @@ label.check{display:flex;align-items:center;gap:8px;min-height:48px;margin:0;fon
 .slider{display:flex;align-items:center;gap:10px;flex-wrap:wrap} .slider input{width:180px;padding:0;border:0}
 details{margin:6px 0} summary{cursor:pointer;font-weight:600;min-height:32px}
 .log{list-style:none;padding:0;margin:0} .log li{padding:5px 0;border-bottom:1px solid var(--line)}
+.inventory-group>td{padding:0;background:var(--blue-bg)}.inventory-group details{margin:0}.inventory-group>td>details>summary{display:flex;align-items:center;padding:4px 10px;cursor:pointer;list-style:none}.group-summary{flex:1}.inventory-group>td>details>summary::-webkit-details-marker{display:none}.inventory-group>td>details>summary::before{content:'+';display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;margin-right:8px;border:2px solid var(--blue);border-radius:50%;font-weight:700;color:var(--blue);vertical-align:middle}.inventory-group>td>details[open]>summary::before{content:'−'}.group-summary{display:flex;gap:7px 12px;align-items:center;flex-wrap:wrap;padding:9px 10px}.group-summary b{font-size:16px}.group-summary .small{margin-left:auto}.group-pallets{border-top:2px solid var(--edge);background:var(--card)}.group-pallets th,.group-pallets td{font-size:14px;padding:6px 8px}.group-pallets th{background:var(--panel)}
 .inventory-check{display:flex;gap:4px;flex-wrap:wrap;align-items:center}.inventory-check .chip{font-size:12px;padding:0 6px}.inventory-check details{margin:0}.inventory-check summary{font-size:13px;min-height:auto;color:var(--blue)}.inventory-check .detail{margin:4px 0 0;font-size:13px;line-height:1.35;color:var(--dim);min-width:210px}
 .compact-going{font-size:14px;line-height:1.35;white-space:nowrap}
 .destinations details{margin:0}.destinations summary{min-height:22px;color:var(--blue);font-size:14px}
@@ -100,31 +101,108 @@ details{margin:6px 0} summary{cursor:pointer;font-weight:600;min-height:32px}
 @media (pointer:fine){.inventory select{min-height:31px;font-size:13px;padding:3px 6px;border-width:1px}.inventory .chip{font-size:13px}.inventory .small{font-size:13px}}
 @media (pointer:coarse){.destinations summary,.destinations .btn.small{min-height:44px}}
 @media print{header,.tiles,.meter,nav,.note,.oneline,.credit,.noprint{display:none!important} body{background:#fff} .wrap{padding:0} .decide{position:static;max-height:none}}
+#flow{padding:0;border:0;border-radius:16px;width:min(1100px,96vw);max-height:94vh;color:var(--ink);background:white;box-shadow:0 16px 70px #001b3266}
+#flow::backdrop{background:#092b40a8}
+#flow .flow-head{display:flex;align-items:center;justify-content:space-between;background:#153b4d;color:white;padding:10px 22px}
+#flow-body{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(370px,1fr)}
+#flow-info{padding:24px;overflow:auto;max-height:calc(94vh - 76px)}
+#flow-info h2{font-size:27px;line-height:1.15;margin:12px 0}
+#flow-info p{margin:10px 0}#flow-info table{font-size:15px;margin:14px 0}
+#flow-side{background:#edf4f4;padding:20px;overflow:auto;max-height:calc(94vh - 76px)}
+#flow-side iframe{width:100%;height:calc(94vh - 154px);border:1px solid #a1b9bd;border-radius:12px;background:white}
+#flow-side:has(iframe){padding:10px 14px}
+#flow-side h3{margin:0 0 10px}#flow-side li{margin-bottom:12px}
+#flow-info .primary{width:100%;margin-top:12px}
+.compact-going .review-link{cursor:pointer;background:#e4f2ff;color:#004d82;border:1px solid #77a6c8;font:inherit;font-weight:650;border-radius:6px;padding:3px 8px}
+.review-link:hover{background:#cae6ff}
+.review-link:focus-visible{outline-color:var(--blue)}
+.morning{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;margin:0 0 12px}
+.morning h2{margin:0}.morning .small{flex:1 1 360px}
+.morning .btn{min-height:38px}
+@media(min-width:1050px) and (max-width:1500px){header{padding:8px 16px;gap:9px}header .btn.small{padding:4px 10px}header .sub{font-size:13px}}
+@media(max-width:820px){#flow-body{display:block}#flow-info,#flow-side{max-height:none;padding:15px}#flow-side iframe{height:620px}}
+.trip-choices{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(186px,1fr));margin:0 0 12px}
+.trip-choices button{font:inherit;text-align:left;color:var(--blue);background:#f6fbff;border:1px solid #96b6cb;border-radius:9px;cursor:pointer;padding:8px 12px}
+.trip-choices button:hover{background:var(--blue-bg);border-color:var(--blue)}
+.trip-choices span{display:block;color:var(--ink);font-size:13px;margin-top:2px}
+.order-context{background:#e8f4f1;border-left:4px solid var(--good);border-radius:5px;padding:10px 14px}
+.order-context strong{color:var(--crit)}
+@media(min-width:821px) and (max-height:860px){
+  #flow-info{padding:14px 18px;font-size:15px}
+  #flow-info h2{font-size:23px;margin:6px 0}
+  #flow-info p{margin:6px 0}
+  #flow-info table{margin:8px 0;font-size:14px}
+  #flow-info td,#flow-info th{padding:4px 7px}
+  #flow-info .primary{margin-top:6px;min-height:48px}
+}
+.qty-row{display:flex;justify-content:space-between;align-items:center;gap:16px;border-top:1px solid var(--line);padding:12px 0}
+.qty-row input{width:92px;font-size:18px}
+.handoff{border:1px solid var(--edge);border-radius:9px;margin:10px 0 0;padding:8px 12px}
+.handoff legend{font-weight:700}.handoff label.check{min-height:36px}.handoff input{flex-shrink:0}
+#adjust-error{color:var(--crit);font-weight:600}
+#flow-info .row .btn{min-height:38px}
+#capacity-editor{max-width:min(480px,94vw);border:0;border-radius:15px;color:var(--ink);padding:24px}
+#capacity-editor::backdrop{background:#092b40aa}
+#limit-error{color:var(--crit)}.conflicts summary{min-height:0}
+#preferences{border:0;border-radius:14px;max-width:min(94vw,410px);padding:22px;color:var(--ink)}
+#preferences::backdrop{background:#092b40aa}
+#preferences .sub{padding:10px 0;font-size:16px}
+#preferences .row{gap:12px;margin:12px 0}
+header #day{display:flex;align-items:center;gap:12px;background:transparent;color:white;border:0;font:inherit;cursor:pointer;text-align:left;padding:3px 8px;border-radius:7px}
+header #day:hover{background:#ffffff18}
+#day strong{font-size:22px;font-variant-numeric:tabular-nums;line-height:1.15}
+#day span{font-size:13px;color:#d7e8ee;line-height:1.3}
+#day small{display:block;color:#96e6c9;font-size:12px;font-weight:700}
+header .ask-toggle{background:#b5edd4;color:#123e36;border-color:transparent;box-shadow:none}
+header [data-act=settings]{background:transparent;color:#fff;border:1px solid #aac0cb;box-shadow:none}
+.tiles{background:white;border:1px solid var(--line);border-radius:10px;padding:10px 0;gap:0;margin:6px 0}
+.tiles .tile{border:0;border-radius:0;padding:0 16px;border-right:1px solid var(--line)}
+.tiles .tile:last-child{border:0}
+.weights summary,.examples summary{font-size:14px;min-height:28px;color:var(--blue)}
+.inventory-group>td{background:white}
+.inventory-group>td>details>summary:hover{background:#f0f7fa}
+.inventory-group>td>details[open]>summary{background:#e4f1f6}
+.inventory-group>td>details>summary::before{font-size:18px;width:20px;height:20px;border:0}
+.group-summary{padding:10px 2px}
+.group-summary .chip{font-size:13px;border-width:1px}
+@media(min-width:1100px){.group-summary{display:grid;grid-template-columns:1.6fr 1fr .85fr 1fr 1.4fr .65fr 1fr;gap:10px}.group-summary .chip{justify-self:start}.group-summary b{font-size:15px}.group-summary>span:nth-last-child(4){grid-column:4}.group-summary>span{font-size:14px}}
+@media(max-width:650px){.tiles .tile{flex:1 0 32%;padding:5px 9px}.tile .value{font-size:16px}.group-summary{gap:5px 9px;font-size:14px}.group-summary>b{width:100%}}
 </style>
 </head>
 <body>
 <header>
   <span class="pic"><img src="/design/pictograms/home.svg" alt="" onerror="this.parentNode.style.display='none'"></span>
-  <div><h1>ClaimFresh</h1><div class="sub">Montgomery County Food Bank · for the Retail Sourcing Coordinator</div></div>
+  <div><h1>ClaimFresh</h1><div class="sub">Montgomery County Food Bank</div></div>
   <div class="grow"></div>
-  <span class="chip" id="day"></span>
+  <button id="day" data-act="settings" title="Change planning time"></button>
+  <button class="btn small ask-toggle" data-act="ask-open" aria-controls="assistant" aria-expanded="false">Ask Claude</button>
+  <button class="btn small" data-act="settings">Settings</button>
+</header>
+<dialog id="preferences" aria-label="Day settings">
+  <div class="row"><h2>Day settings</h2><span class="grow"></span><button class="btn small" data-act="settings-close">Close</button></div>
   <label class="sub" style="display:flex;align-items:center;gap:6px;margin:0">Time now
     <input type="time" id="now" style="width:auto;padding:3px 6px"></label>
   <label class="sub" style="display:flex;align-items:center;gap:6px;margin:0" title="Keep the time on the real clock, so the plan keeps up as truck runs leave">
     <input type="checkbox" id="clock" data-check="follow_clock"> follow the clock</label>
   <span class="chip" id="claude"></span>
-  <button class="btn small ask-toggle" data-act="ask-open" aria-controls="assistant" aria-expanded="false">Ask about the plan</button>
-  <button class="btn small" data-act="reset">Start the day over</button>
-</header>
+
+  <div class="row"><button class="btn small" data-act="limit">Partner limits</button><button class="btn small" data-act="reset">Reset day</button></div>
+  <p class="small dim">Staff send offers and verify orders in Primarius. ClaimFresh does neither automatically.</p>
+</dialog>
 <div class="wrap">
-  <p class="oneline">Nothing is sent automatically and nothing is written to Primarius. You approve each offer and send it yourself.</p>
+
   <div id="cutoff-alert"></div>
   <div class="tiles" id="tiles"></div>
-  <div class="meter" id="meter"></div>
+  <details class="weights noprint"><summary>Weight breakdown</summary><div class="meter" id="meter"></div></details>
   <nav id="tabs"></nav>
   <section id="assistant" class="noprint" aria-label="Decision assistant" aria-live="polite"></section>
   <main id="view"></main>
 </div>
+<dialog id="capacity-editor" aria-label="Partner surplus limit"></dialog>
+<dialog id="flow" aria-labelledby="flow-title">
+  <div class="flow-head"><b id="flow-title">ClaimFresh · Offer review</b><button class="btn small" data-act="flow-close">Close</button></div>
+  <div id="flow-body"><section id="flow-info" aria-live="polite"></section><aside id="flow-side"></aside></div>
+</dialog>
 <footer class="credit">Pictograms: OpenMoji (openmoji.org), CC BY-SA 4.0.</footer>
 <script>
 let order = {partner_id: '', kind: 'pickup', day: 0, time: '08:30'};
@@ -139,7 +217,7 @@ async function api(path, body) {
 }
 async function refresh(force) {
   const s = await api('/api/state');
-  if (force || !S || s.version !== S.version) { S = s; render(); }
+  if (force || !S || s.version !== S.version) { S = s; render(); if ($('#flow').open) drawFlow(); }
   else { S.claude = s.claude; renderClaudeStatus(); }
 }
 const typing = () => ['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement?.tagName);
@@ -159,33 +237,37 @@ function renderClaudeStatus() {
   chip.title = c.why || c.model;
 }
 function render() {
-  $('#day').textContent = S.today;
+  $('#day').innerHTML = `<span><small>${S.settings.follow_clock?'Following clock':'Simulation time'}</small>${esc(S.today)}</span><strong>${esc(S.plan_time)}</strong>`;
   if (document.activeElement !== $('#now')) $('#now').value = S.settings.plan_time;
   $('#now').disabled = S.settings.follow_clock; $('#clock').checked = S.settings.follow_clock;
   renderClaudeStatus();
   const askToggle = document.querySelector('[data-act="ask-open"]');
   askToggle.setAttribute('aria-expanded', String(ask.open));
-  askToggle.textContent = ask.open ? 'Close plan questions' : 'Ask about the plan';
+  askToggle.textContent = ask.open ? 'Close assistant' : S.claude.on ? 'Ask Claude' : 'Ask the planner';
   const N = S.numbers, c = N.cases_by, l = N.lbs_by;
   const blocked = S.offers.filter(o => o.past_cutoff).length;
   $('#cutoff-alert').innerHTML = blocked ? `<div class="note" style="margin-bottom:10px"><b>${blocked} ${blocked === 1 ? 'offer needs' : 'offers need'} review.</b> A pallet passed its cutoff. Replies are closed. Withdraw affected offers to release the other cases. <button class="btn small" data-tab="plan">Review offers</button></div>` : '';
+  for (const [pid,error] of Object.entries(S.lock_errors||{})) {
+    $('#cutoff-alert').innerHTML+=`<div class="note">Lock paused for ${esc(pid)} · ${esc(error)}
+      <button class="btn small" data-act="release-lock" data-id="${esc(pid)}">Remove lock</button></div>`;
+  }
   $('#tiles').innerHTML = [
-    ['Needs to move', `${n(N.pallets)} pallets`, `${n(N.cases)} free cases · ${n(N.lbs)} lb`],
+    ['Available', `${n(N.cases)} cases`, `${n(N.cases)} free cases · ${n(N.lbs)} lb`],
     ['Proposed', `${n(c.proposed)} cases`, 'waiting for your approval'],
     ['Offered', `${n(c.offered)} cases`, 'waiting for a partner to answer'],
     ['Accepted', `${n(c.accepted)} cases`, 'a partner said yes'],
     ['Placed another way', `${n(c.manual)} cases`, 'by staff: phone, market, other'],
     ['No home yet', `${n(c.none)} cases`, 'needs a person'],
     ['Past its cutoff', `${n(N.past)} pallets`, 'hard cutoff: never offered'],
-  ].map(t => `<div class="tile" title="${esc(t[2])}"><span class="label">${t[0]}</span><span class="value">${t[1]}</span></div>`).join('');
+  ].filter((_,i)=>![4,6].includes(i) || (i===4 && c.manual>0)).map(t => `<div class="tile" title="${esc(t[2])}"><span class="label">${t[0]}</span><span class="value">${t[1]}</span></div>`).join('');
   const parts = [['Accepted', l.accepted, '#176343'], ['Offered', l.offered, '#005a9c'], ['Proposed', l.proposed, '#8fbbe0'],
     ['Placed another way by staff', l.manual, '#18384a'], ['No home yet', l.none, '#b8c4cc']];
   $('#meter').innerHTML = `<span class="small dim">Today's ${n(N.lbs)} lb of short-life food</span>
     <div class="bar">${parts.filter(p => p[1] > 0).map(p => `<span style="flex:${p[1]};background:${p[2]}" title="${p[0]}: ${n(p[1])} lb"></span>`).join('')}</div>
     <div class="legend">${parts.map(p => `<span><i style="background:${p[2]}"></i>${p[0]} <b>${n(p[1])} lb</b></span>`).join('')}</div>`;
-  const tabs = [['move', 'What needs to move', N.pallets, 'short-date'], ['plan', 'Plan and offers', S.proposed.length + S.offers.filter(o => o.status === 'sent').length, 'message'],
+  const tabs = [['move', 'Inventory', N.pallets, 'short-date'], ['plan', 'Plan and offers', S.proposed.length + S.offers.filter(o => o.status === 'sent').length, 'message'],
     ['incoming', 'Trucks and orders', S.trucks.filter(t => !t.rolled_in).length + S.incoming.length + S.new_orders.length, 'truck'],
-    ['sheet', 'Warehouse sheet', S.sheet.length, 'warehouse-sheet'], ['learned', 'What we have learned', S.learned.length, 'partner']];
+    ['sheet', 'Warehouse sheet', S.sheet.length, 'warehouse-sheet'], ['learned', 'History', S.learned.length, 'partner']];
   $('#tabs').innerHTML = tabs.map(t => `<button class="${tab === t[0] ? 'on' : ''}" data-tab="${t[0]}"><img src="/design/pictograms/${t[3]}.svg" alt="" onerror="this.style.display='none'">${t[1]} <span class="count">${t[2]}</span></button>`).join('');
   renderAssistant();
   $('#view').innerHTML = {move: viewMove, plan: viewPlan, incoming: viewIncoming, sheet: viewSheet, learned: viewLearned}[tab]();
@@ -194,7 +276,7 @@ function render() {
 function renderAssistant() {
   const host = $('#assistant');
   if (!ask.open) { host.innerHTML = ''; return; }
-  const prompts = ['What needs my attention first?', 'What could prevent placement?', 'What if partners cannot make extra trips today?'];
+  const prompts = ['What needs my attention first?', 'What could prevent placement?', 'What if partners cannot make extra trips today?', 'Set P-040 to 100 lb'];
   const answer = ask.answer;
   const answerVersion = answer && Number.isFinite(Number(answer.version)) ? Number(answer.version) : null;
   const stale = answer && (answer.stale || (answerVersion !== null && answerVersion !== S.version));
@@ -205,18 +287,19 @@ function renderAssistant() {
       <div class="row" style="margin:0"><h3>${esc(answer.title || 'Plan answer')}</h3></div>
       <p>${esc(answer.summary || '')}</p>
       ${Array.isArray(answer.facts) && answer.facts.length ? `<ul>${answer.facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul>` : ''}
-      ${answer.next_step ? `<p class="next"><b>Next step</b><br>${esc(answer.next_step)}</p>` : ''}
+      ${answer.next_step ? `<p class="next">${esc(answer.next_step)}</p>` : ''}
+      ${answer.change && !stale ? `<div class="row"><button class="btn primary" data-act="apply-limit">Apply ${esc(answer.change.partner_id)} · ${answer.change.pounds===null?'Restore estimate':n(answer.change.pounds)+' lb'}</button><button class="btn small" data-act="discard-limit">Discard</button></div>`:''}
       ${answer.notice ? `<p class="ask-error">${esc(answer.notice)}</p>` : ''}
       <p class="small dim">Asked at ${esc(answer.asked_at || '')}${answer.plan_time ? ` · plan time ${esc(answer.plan_time)}` : ''}.
         ${stale ? '<span class="chip serious">The plan changed. Ask again before acting.</span>' : 'This answer reflects the current plan.'}</p>
     </div>` : '';
   host.innerHTML = `<div class="ask-panel">
     <div class="ask-head">${pic('message', 'blue')}<div><h2>Ask about the plan</h2>
-      <p class="small dim" style="margin:2px 0 0">Explore a decision without changing any offers. The local planner calculates the results.</p></div>
+      <p class="small dim" style="margin:2px 0 0">Ask a question or propose a partner limit. You review changes before they take effect.</p></div>
       <span class="grow"></span>${state}<button class="btn small" data-act="ask-close">Close</button></div>
     <form id="ask-form" class="ask-form">
       <div><label for="ask-question">What do you need to decide?</label>
-        <textarea id="ask-question" maxlength="600" placeholder="What if P-040 declines?" aria-describedby="ask-help" ${ask.loading ? 'readonly' : ''}>${esc(ask.question)}</textarea>
+        <textarea id="ask-question" maxlength="600" placeholder="Set P-040 to 100 lb, or ask what happens if they decline." aria-describedby="ask-help" ${ask.loading ? 'readonly' : ''}>${esc(ask.question)}</textarea>
         <div id="ask-help" class="small dim">${S.claude.on ? 'Claude receives your question only.' : 'Local mode. Try a suggested question or ask about an ID.'} Use synthetic data and IDs only. Leave out names and contact details.</div></div>
       <button class="btn primary" type="submit" ${ask.loading ? 'disabled' : ''}>${ask.loading ? 'Checking plan…' : 'Ask about it'}</button>
     </form>
@@ -259,6 +342,64 @@ function dateFix(p) {
     ${sooner.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}
     ${p.basis_kind === 'staff' ? '<option value="reset">Back to the cutoff</option>' : ''}</select>`;
 }
+function demoTrips() {
+  if (!rehearsal) return '';
+  const choices = [
+    ['Released order', o=>o.trip.kind==='pickup' && o.trip.order?.status==='Released'],
+    ['Already picked', o=>o.trip.kind==='pickup' && o.trip.order?.status==='Picked'],
+    ['Extra pickup', o=>o.trip.kind==='extra'],
+    ['Scheduled delivery', o=>o.trip.kind==='delivery'],
+    ['Market drop', o=>o.trip.kind==='truck']
+  ];
+  const cards=choices.map(([label,match])=>{
+    const o=S.proposed.filter(match).sort((a,b)=>mins(a.answer_by)-mins(b.answer_by))[0];
+    if (!o) return '';
+    const cases=o.lines.reduce((s,l)=>s+l.cases,0);
+    return `<button data-act="review" data-id="${esc(o.partner_id)}"><b>${label} ↗</b>
+      <span>${esc(o.partner_id)} · ${o.trip.order?.order_no?esc(o.trip.order.order_no)+' · +':''}${n(cases)} cases</span></button>`;
+  }).join('');
+  return cards?`<div class="trip-choices" aria-label="Sample offers by trip">${cards}</div>`:'';
+}
+function orderContext(o, count, accepted) {
+  const order=o.trip?.order||o.order;
+  const kind=o.trip?.kind||o.trip_kind;
+  if (!order?.order_no) return '';
+  const picked=order.status==='Picked';
+  const instruction=kind==='delivery'?'Confirm the stop and available truck space with dispatch before offering.':
+    picked?'The base order is picked. Stage the extra cases separately for the same pickup.':
+    'Check the released order in Primarius, then stage the accepted cases with it.';
+  return `<div class="order-context"><b>Order ${esc(order.order_no)} · ${esc(order.status||'Scheduled')}</b>
+    <div>${order.ordered!=null?n(order.ordered)+' originally ordered · ':''}<b>+${n(count)} ${accepted?'accepted':'proposed'} cases</b></div>
+    <div class="small">${instruction} ClaimFresh leaves the Primarius order unchanged.</div>
+    ${order.note?`<strong class="small">Delivery sheet · ${esc(order.note)}</strong>`:''}</div>`;
+}
+function conflictPanel(){
+  const rows=S.conflicts||[];
+  if (!rows.length) return '';
+  const count=rows.reduce((sum,p)=>sum+p.promised,0);
+  return `<details class="note conflicts"><summary>${count} committed cases on ${rows.length} pallets past planning cutoff · Review in Primarius</summary>
+    <p class="small">These cases already belong to orders and are excluded from proposals. Verify the dates and check for substitutions in Primarius. An estimate needs a label check.</p>
+    <div class="box"><table><tr><th>Pallet</th><th>Food</th><th>Location</th><th>Committed</th><th>Cutoff source</th></tr>
+    ${rows.map(p=>`<tr><td>${esc(p.id)}</td><td>${esc(p.item)}</td><td>${esc(p.location)}</td><td>${n(p.promised)}</td><td>${esc(p.basis)}</td></tr>`).join('')}</table></div></details>`;
+}
+function openLimit(pid){
+  const dlg=$('#capacity-editor'), limits=S.settings.surplus_limits||{};
+  const ids=S.partner_ids.slice().sort((a,b)=>Number(b in limits)-Number(a in limits)||a.localeCompare(b));
+  dlg.innerHTML=`<h2>Partner surplus limit</h2><p>Maximum additional pounds across today’s plan. Storage and item limits still apply.</p>
+    <label>Partner<select id="limit-pid">${ids.map(id=>`<option value="${esc(id)}">${esc(id)}${id in limits?' · '+n(limits[id])+' lb':''}</option>`).join('')}</select></label>
+    <p id="limit-current"></p><label>Confirmed extra pounds<input id="limit-lb" type="number" min="0" step="1" max="1000000" placeholder="Use household estimate"></label>
+    <p class="small dim">Zero excludes this partner. Clear the field to restore the estimate. Reset day clears these limits.</p>
+    <p role="alert" id="limit-error"></p><div class="row"><button class="btn primary" data-act="save-limit">Save and replan</button><button class="btn" data-act="close-limit">Cancel</button></div>`;
+  const select=$('#limit-pid');
+  select.value=pid||ids[0];
+  select.onchange=()=>{
+    const id=select.value;
+    $('#limit-lb').value=limits[id]??'';
+    $('#limit-current').textContent=S.capacity?.[id]!=null?(id in limits?'Staff limit':'Household estimate')+' · '+n(S.capacity[id])+' lb':'No upcoming distribution in the current window.';
+    $('#limit-error').textContent='';
+  };
+  select.onchange();dlg.dataset.version=S.version;dlg.showModal();
+}
 function viewMove() {
   const checkFirst = p => {
     const notes = p.notes || [], flags = [];
@@ -278,18 +419,40 @@ function viewMove() {
       ${details.length ? `<details><summary>Why</summary><div class="detail">${details.map(esc).join('<br>')}</div></details>` : ''}</div>`;
   };
   const going = p => {
-    const destinations = p.going.map(g => `<div class="compact-going"><b>${esc(g.partner_id)}</b> · ${n(g.cases)} cases <span class="chip ${STATE[g.state][0]}">${STATE[g.state][1]}</span></div>`);
+    const destinations = p.going.map(g => `<div class="compact-going"><b>${esc(g.partner_id)}</b> · ${n(g.cases)} cases
+      ${g.state === 'proposed' ? `<button class="review-link" data-act="review" data-id="${esc(g.partner_id)}">Review offer</button>` : `<span class="chip ${STATE[g.state][0]}">${STATE[g.state][1]}</span>`}</div>`);
     return destinations.slice(0, 1).join('') + (destinations.length > 1 ? `<details class="small"><summary>${destinations.length - 1} more</summary>${destinations.slice(1).join('')}</details>` : '');
   };
-  const rows = S.pallets.map(p => `<tr>
+  const destination = p => `<td class="destinations">${going(p)}
+      ${p.unplaced ? `<p class="going"><span class="chip crit">No home yet</span> ${n(p.unplaced.cases)} cases. ${esc(p.unplaced.reason)}</p>` : ''}
+      <button class="btn quiet small" data-act="manual" data-id="${esc(p.id)}" data-free="${p.free}">Placed another way</button></td>`;
+  const groupedPallet = p => `<tr>
     <td style="white-space:nowrap">${useBy(p)}${dateFix(p)}</td>
-    <td><b>${esc(p.item)}</b><div class="small dim">${esc(p.id)} · ${esc(p.location)} · ${esc(p.source)}</div></td>
-    <td>${esc(p.storage)}</td>
+    <td><b>${esc(p.id)}</b><div class="small dim">${esc(p.location)} · ${esc(p.source)}</div></td>
     <td class="n"><b>${n(p.free)}</b><div class="small dim">of ${n(p.on_hand)}${p.promised ? `, ${n(p.promised)} promised` : ''}<br>${n(p.lbs)} lb</div></td>
-    <td>${checkFirst(p)}</td>
-    <td class="destinations">${going(p)}
-        ${p.unplaced ? `<p class="going"><span class="chip crit">No home yet</span> ${n(p.unplaced.cases)} cases. ${esc(p.unplaced.reason)}</p>` : ''}
-        <button class="btn quiet small" data-act="manual" data-id="${esc(p.id)}" data-free="${p.free}">Placed another way</button></td></tr>`).join('');
+    <td>${checkFirst(p)}</td>${destination(p)}</tr>`;
+  const inventoryGroups = new Map();
+  S.pallets.forEach(p => {
+    const key = `${p.item}\u0000${p.storage}`;
+    if (!inventoryGroups.has(key)) inventoryGroups.set(key, []);
+    inventoryGroups.get(key).push(p);
+  });
+  const rows = [...inventoryGroups.values()].map(group => {
+    const first = group[0], free = group.reduce((sum, p) => sum + p.free, 0);
+    const lbs = group.reduce((sum, p) => sum + p.lbs, 0);
+    const earliest = Math.min(...group.map(p => p.days_left));
+    const partners = new Set(group.flatMap(p => p.going.filter(g=>g.state!=='manual').map(g => g.partner_id)));
+    const due = group.filter(p=>p.days_left===earliest).reduce((s,p)=>s+p.free,0);
+    const cutoff = earliest===0 ? n(due)+' due today' : earliest===1 ? n(due)+' due tomorrow' : n(due)+' due in '+earliest+' days';
+    const needsCheck = group.some(p=>p.basis_kind==='estimate' || p.guideline?.status==='none');
+    const open = group.some(p => p.unplaced) ? ' open' : '';
+    return `<tr class="inventory-group"><td colspan="6"><details${open}><summary><span class="group-summary">
+      <b>${esc(first.item)}</b><span class="chip ${earliest === 0 ? 'crit' : earliest === 1 ? 'serious' : 'warn'}">${cutoff}</span>
+      ${needsCheck?'<span class="chip warn">Verify dates</span>':''}
+      <span>${esc(first.storage)}</span><span><b>${n(free)}</b> free cases · ${n(lbs)} lb</span><span>${group.length} pallet${group.length===1?'':'s'}</span>
+      <span class="small dim">${partners.size ? `${partners.size} partner${partners.size === 1 ? '' : 's'} in plan` : 'No proposed partner yet'}</span>
+    </span></summary><table class="group-pallets"><tr><th>Cutoff</th><th>Pallet and location</th><th class="n">Free cases</th><th>Check first</th><th>Where it is going</th></tr>${group.map(groupedPallet).join('')}</table></details></td></tr>`;
+  }).join('');
   const changes = S.date_changes.map(d => `<li><b>${esc(d.id)}</b> ${esc(d.item)}: now ${esc(d.now)}
     <button class="btn quiet small" data-act="undodate" data-id="${esc(d.id)}">Undo</button></li>`).join('');
   const G = {inside: ['good', 'Inside the guideline'], outside: ['crit', 'Outside the guideline'], no_date: ['', 'No label date'], none: ['', 'No rule for this food']};
@@ -299,10 +462,19 @@ function viewMove() {
     <td>${dateFix(p)}</td></tr>`).join('');
   const provisional = S.past.filter(p => ['none', 'no_date'].includes(p.guideline.status)).length;
 
-  return `<p class="dim small" style="margin-top:0">Staff already place short-life food by phone and at mobile markets. Record that here with "Placed another way", so the plan leaves it alone and the food bank can see how much each route moves.</p>
-    <div class="box"><table class="inventory"><tr><th>Cutoff</th><th>Food</th><th>Storage</th><th class="n">Free cases</th><th>Check first</th><th style="min-width:220px">Where it is going</th></tr>${rows}</table></div>
+  const urgent = S.pallets.filter(p=>p.days_left===0);
+  const today = urgent.reduce((sum,p)=>sum+p.free,0);
+  const current = S.offers.find(o=>!o.past_cutoff && o.status==='accepted') ||
+                  S.offers.find(o=>!o.past_cutoff && o.status==='sent');
+  return `${conflictPanel()}<div class="morning"><h2>${today ? n(today)+' cases due today' : 'Upcoming cutoffs'}</h2>
+
+    <span class="small dim">${inventoryGroups.size} foods · ${S.pallets.length} pallets. Expand a food to see dates, rack locations and offers.</span>
+    ${current ? `<button class="btn small" data-act="follow" data-id="${esc(current.id)}">${current.status==='accepted'?'Check acceptance':'Track reply'} · ${esc(current.partner_id)}</button>` : ''}</div>
+    ${Object.keys(S.locks||{}).length ? `<div class="row" style="margin-bottom:12px"><b>Locked offers</b>${S.proposed.filter(o=>o.locked).map(o=>`<button class="btn small" data-act="review" data-id="${esc(o.partner_id)}">${esc(o.partner_id)} · ${n(o.lines.reduce((sum,l)=>sum+l.cases,0))} cases</button>`).join('')}</div>`:''}
+    ${rehearsal && demoTrips() ? `<details class="examples"><summary>Demo scenarios by trip</summary>${demoTrips()}</details>` : ''}
+    <div class="box"><table class="inventory" aria-label="Inventory by food">${rows}</table></div>
     ${changes ? `<p class="small" style="margin:10px 0 4px"><b>Dates corrected by staff today</b></p><ul class="log small">${changes}</ul>` : ''}
-    <details ${S.past.length ? 'open' : ''}><summary>Past its cutoff: ${S.past.length} pallets. The cutoff is hard, so these stay off the plan.</summary>
+    <details><summary>Past cutoff · ${S.past.length} pallets excluded</summary>
     <div class="note" style="margin-top:8px">ClaimFresh uses <b>Houston Food Bank’s donation guideline</b> to calculate the cutoff from the product and its label date. Staff can shorten that window.
       When the rule or label date is missing, staff must verify the provisional date. <b>${provisional} of ${S.past.length} pallets have provisional dates.</b><br>
 
@@ -348,11 +520,11 @@ function viewPlan() {
     <ul>${o.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>
     ${lineTable(o.lines)}
     <div class="row"><button class="btn ${i === 0 ? 'primary' : ''}" data-act="approve" data-id="${esc(o.partner_id)}">Approve and draft the offer</button>
-      <button class="btn small" data-act="ask-suggest" data-question="Why is ${esc(o.partner_id)} a proposed recipient?">Ask why this partner</button></div></div>`;
+      <button class="btn small" data-act="review" data-id="${esc(o.partner_id)}">${o.locked ? 'Review locked cases' : 'Adjust cases'}</button><button class="btn small" data-act="ask-suggest" data-question="Why is ${esc(o.partner_id)} a proposed recipient?">Ask why this partner</button></div></div>`;
   const checks = S.offers.filter(o => o.status === 'accepted' && !o.past_cutoff).map((o, i) => `<div class="card">
     <div class="head mid">${pic('accepted', 'green')}<h3>${esc(o.partner_id)}</h3>
       <span class="dim">accepted ${n(o.lines.reduce((a, l) => a + (l.accepted || 0), 0))} of ${n(sum(o.lines))} cases</span></div>
-    <button class="btn ${!queue.length && i === 0 ? 'primary' : ''}" data-act="confirm" data-id="${esc(o.id)}">I checked Primarius: put it on the warehouse sheet</button></div>`).join('');
+    <button class="btn ${!queue.length && i === 0 ? 'primary' : ''}" data-act="follow" data-id="${esc(o.id)}">Review transport and warehouse checks</button></div>`).join('');
   const out = [...S.offers].sort((a, b) => Number(b.past_cutoff) - Number(a.past_cutoff)).map(o => {
     if (o.past_cutoff) return `<div class="card"><b>${esc(o.partner_id)}</b> <span class="chip crit">Past cutoff</span>
       <p>This offer includes a pallet past its cutoff. The partner link is closed. Withdraw the offer to replan the remaining cases.</p>
@@ -369,13 +541,13 @@ function viewPlan() {
           <textarea class="msg" data-msg="${esc(o.id)}">${esc(o.message)}</textarea>
           <div class="row"><button class="btn small" data-act="copy" data-id="${esc(o.id)}">Copy the message</button>
           <span class="small dim">Send it from your own email or phone. The app sends nothing.</span></div></details>
-        <div class="row"><a class="btn small" target="_blank" href="/partner?t=${esc(o.token)}">Open the partner's page</a>
+        <div class="row"><button class="btn small" data-act="follow" data-id="${esc(o.id)}">Track reply</button><a class="btn small" target="_blank" href="/partner?t=${esc(o.token)}">Open the partner's page</a>
           <button class="btn small" data-act="replytoggle" data-id="${esc(o.id)}">They replied by text or email</button>
           <button class="btn small" data-act="expire" data-id="${esc(o.id)}">No reply: move on</button>
           <button class="btn small" data-act="cancel" data-id="${esc(o.id)}">Withdraw</button></div>
         ${replyOpen[o.id] ? `<div style="margin-top:8px"><textarea data-reply="${esc(o.id)}" placeholder="Paste what the partner wrote, for example: We can take the bread but only 10 of the milk, picking up at 11"></textarea>
           <div class="row"><button class="btn small" data-act="reply" data-id="${esc(o.id)}">Read the reply</button></div></div>` : ''}` : ''}
-      ${o.status === 'accepted' ? `<div class="row"><button class="btn small" data-act="confirm" data-id="${esc(o.id)}">I checked Primarius: put it on the warehouse sheet</button>
+      ${o.status === 'accepted' ? `<div class="row"><button class="btn small" data-act="follow" data-id="${esc(o.id)}">Review transport and warehouse checks</button>
           <button class="btn small" data-act="cancel" data-id="${esc(o.id)}">Withdraw</button></div>` : ''}
     </div>`;
   }).join('');
@@ -433,7 +605,7 @@ function viewPlan() {
       <div class="row" style="margin:0 0 4px"><h2 style="margin:0">What you decide</h2><span class="grow"></span>
         ${S.proposed.length ? `<button class="btn small" data-act="approveall">Approve all ${S.proposed.length}</button>` : ''}</div>
       <p class="small dim" style="margin:0 0 8px">Approving drafts a message and the partner's link. Nothing is sent: you send it yourself.</p>
-      ${checks ? `<p class="small" style="margin:0 0 6px"><b>Accepted: check Primarius before the food leaves</b></p>${checks}` : ''}
+      ${checks ? `<p class="small" style="margin:0 0 6px"><b>Accepted · Confirm transport, receiving space and Primarius</b></p>${checks}` : ''}
       ${queue.length ? `<p class="small" style="margin:0 0 6px"><b>Proposed offers (${queue.length})</b> · the one that runs out first is on top</p>${queue.map(card).join('')}` : '<p class="dim">Nothing left to propose.</p>'}
     </div></div>`;
 }
@@ -509,13 +681,13 @@ function viewIncoming() {
 }
 
 function viewSheet() {
-  const rows = S.sheet.map(r => `<tr><td><b>${esc(r.partner_id)}</b><div class="small dim">${esc(r.label)}</div></td><td class="small">${esc(r.how)}${r.note ? `<br><b>Partner's note:</b> ${esc(r.note)}` : ''}</td>
+  const rows = S.sheet.map(r => `<tr><td><b>${esc(r.partner_id)}</b><div class="small dim">${esc(r.label)}</div></td><td class="small">${r.order?.order_no ? `<b>Add-on · ${esc(r.order.order_no)}</b><br>` : ''}${esc(r.how)}${r.note ? `<br><b>Partner's note:</b> ${esc(r.note)}` : ''}</td>
     <td>${esc(r.pallet_id)}</td><td>${esc(r.location)}</td><td>${esc(r.item)} <span class="dim">(${esc(r.storage.toLowerCase())})</span></td><td class="n"><b>${n(r.cases)}</b></td>
     <td>${r.checked ? '<span class="chip good">Checked in Primarius</span>' : '<span class="chip warn">Accepted. Not checked yet</span>'}</td></tr>`).join('');
   return `<div class="row" style="margin:0 0 10px"><h2 style="margin:0">Warehouse sheet · ${esc(S.today)}</h2><span class="grow"></span>
       <button class="btn quiet small noprint" onclick="window.print()">Print</button></div>
     ${rows ? `<div class="box"><table><tr><th>Partner</th><th>How it leaves</th><th>Pallet</th><th>Location</th><th>Food</th><th class="n">Cases</th><th>Staff check</th></tr>${rows}</table></div>`
-      : '<p class="dim">Food appears here once a partner accepts an offer. Warehouse leads work from the printed sheet.</p>'}`;
+      : '<p class="dim">Only confirmed quantities appear here. Check transport, receiving space and Primarius under Plan and offers.</p>'}`;
 }
 
 function viewLearned() {
@@ -532,13 +704,188 @@ function viewLearned() {
     </div></div>`;
 }
 
+let flow = null;
+const rehearsal = new URLSearchParams(location.search).get('demo') === '1';
+function showFlow(partner, offerId) {
+  flow = {partner, offerId, preview:rehearsal, version:S.version};
+  $('#flow-side').innerHTML = '';
+  drawFlow();
+  if (!$('#flow').open) $('#flow').showModal();
+}
+function adjustmentForm(o, action) {
+  const values=S.locks?.[o.partner_id] || Object.fromEntries(o.lines.map(l=>[l.pallet_id,l.cases]));
+  return `<h3>Cases for ${esc(o.partner_id)}</h3>
+    <p class="small">Set a line to zero to leave it out. Locking keeps these quantities fixed while other proposals are recalculated.</p>
+    ${Object.entries(values).map(([id,count])=>{
+      const p=S.pallets.find(x=>x.id===id);
+      return `<label class="qty-row"><span><b>${esc(p?.item||id)}</b><br>${esc(id)} · ${count} in this proposal</span>
+        <input type="number" required min="0" step="1" data-adjust="${esc(id)}" value="${count}"></label>`;
+    }).join('')}
+    <div id="adjust-error" role="alert"></div>
+    ${action('lock','Lock quantities and replan',true)}
+    <div class="row">${action('back','Cancel edit')}</div>`;
+}
+function handoff(o, action) {
+  if (o.transport_confirmed && o.receiving_confirmed) return `<p class="chip good">Transport and receiving space confirmed</p>${action('confirm','I checked Primarius · Open warehouse sheet',true)}`;
+  const mode={delivery:'Dispatch confirmed truck space and the stop',truck:'Dispatch confirmed the market drop and space',pickup:'Partner confirmed the scheduled pickup',extra:'Partner confirmed the extra trip',nextday:'Partner confirmed the pickup date'};
+  return `<fieldset class="handoff"><legend>Before warehouse release</legend>
+    <label class="check"><input type="checkbox" id="transport-ok" ${o.transport_confirmed?'checked':''}>${mode[o.trip_kind]||'Transport confirmed'}</label>
+    <label class="check"><input type="checkbox" id="receiving-ok" ${o.receiving_confirmed?'checked':''}>Partner confirmed receiving space and storage</label>
+    </fieldset><button class="btn primary" data-act="flow-transport" disabled>Record checks</button>`;
+}
+document.addEventListener('change',e=>{
+  if (e.target.closest('.handoff')) $('[data-act="flow-transport"]').disabled=!($('#transport-ok').checked && $('#receiving-ok').checked);
+});
+function drawFlow() {
+  const info = $('#flow-info'), side = $('#flow-side');
+  const o = flow.offerId ? S.offers.find(x=>x.id===flow.offerId) : S.proposed.find(x=>x.partner_id===flow.partner);
+  const action = (key, label, primary=false) => `<button class="btn ${primary?'primary':'small'}" data-act="flow-${key}">${label}</button>`;
+  if (!o || o.past_cutoff) {
+    info.innerHTML = '<h2>Offer unavailable</h2>Close this view to review the updated plan.';
+    side.innerHTML = ''; return;
+  }
+  const proposed = !flow.offerId, accepted = o.status==='accepted', sent = o.status==='sent';
+  if (proposed && flow.edit && flow.version!==S.version) {
+    flow.edit=false;flow.feedback='Plan changed. Check these updated quantities.';
+  }
+  if (proposed) flow.version=S.version;
+  if (proposed && flow.edit) {
+    info.innerHTML=adjustmentForm(o,action);
+    return;
+  }
+  const total = o.lines.reduce((s,l)=>s+l.cases,0), took = o.lines.reduce((s,l)=>s+(l.accepted||0),0);
+  const title = proposed ? `Review ${total} cases for ${esc(o.partner_id)}` : accepted ? `${esc(o.partner_id)} accepted ${took} of ${total} cases` :
+    sent ? `${esc(o.partner_id)} · Waiting for a reply` : `${esc(o.partner_id)} · ${STATUS[o.status][1]}`;
+  const remaining = o.lines.filter(l=>l.accepted!=null && l.accepted<l.cases);
+  const review = remaining.map(l=>{
+    const p=S.pallets.find(x=>x.id===l.pallet_id);
+    const others=(p?.going||[]).filter(g=>g.state==='proposed').map(g=>esc(g.partner_id));
+    return `<p><b>${n(l.cases-l.accepted)} returned to planning</b> · ${esc(l.item)}<br>${others.length?'Current proposals for this pallet include '+others.slice(0,3).join(', '):'Check the updated plan for availability.'}${p?.unplaced?' '+n(p.unplaced.cases)+' cases still need a home.':''}</p>`;
+  }).join('');
+  const label = proposed ? '1 · Review match' : sent ? '2 · Partner reply' : accepted ? '3 · Staff check' : 'Updated plan';
+  info.innerHTML = `<span class="chip ${accepted?'good':'blue'}">${label}</span>
+    <h2>${title}</h2><p>${esc(o.type)} · ${esc(o.town)}</p>
+    <p class="small">Plan time <b>${esc(S.plan_time)}</b> · Reply by <b>${esc(o.answer_by||o.respond_by)}</b></p>
+    <p>${esc(o.trip?.text||o.trip_text)}</p>
+    ${orderContext(o,accepted?took:total,accepted)}
+    <div style="overflow:auto">${lineTable(o.lines,accepted||o.status==='confirmed')}</div>
+    ${proposed ? `<div class="row">${action('edit','Adjust cases')}${o.locked ? '<span class="chip good">Locked</span>'+action('unlock','Unlock and replan'):''}</div>
+    ${flow.feedback ? `<p class="small" role="status">${esc(flow.feedback)}</p>` : ''}` : ''}
+    ${proposed ? '<p class="small">Check available cases, product condition and partner capacity. Approval creates a draft. Staff send it separately.</p>'+action('approve',o.trip.order?.order_no?'Approve and draft add-on':'Approve and draft offer',true) : ''}
+    ${sent ? `<details><summary>Message to send</summary><textarea readonly class="msg">${esc(o.message)}</textarea></details>
+    <p class="small">Share the draft manually. This local link works on this computer.</p>
+    <div class="row">${!flow.preview?action('preview','Open live partner page'):''}${action('expire','No reply: move on')}${action('cancel','Withdraw')}</div>` : ''}
+    ${o.reply_note?`<p>Partner note · ${esc(o.reply_note)}</p>`:''}
+    ${accepted ? review+handoff(o, action) : ''}
+    ${!proposed&&!sent&&!accepted ? action('plan','See updated plan',true):''}`;
+  if (proposed) {
+    side.innerHTML=`<h3>Why this partner?</h3><button class="btn small" data-act="limit" data-id="${esc(o.partner_id)}">${o.partner_id in (S.settings.surplus_limits||{})?'Staff limit':'Estimated limit'} · ${n(S.capacity?.[o.partner_id])} lb · Edit</button><ul>${o.why.map(w=>'<li>'+esc(w)+'</li>').join('')}</ul><h3>Check before offering</h3>${o.lines.map(l=>{
+      const p=S.pallets.find(x=>x.id===l.pallet_id);
+      return `<p><b>${esc(l.item)}</b><br>${esc(p?.guideline?.text||'Verify the label and storage.')}</p>`;
+    }).join('')}`;
+  } else if (flow.preview && (sent||accepted)) {
+    if (!side.querySelector('iframe')) side.innerHTML=`<h3>Partner view · live reply</h3><iframe title="Partner reply" src="/partner?t=${encodeURIComponent(o.token)}"></iframe>`;
+  } else side.innerHTML = accepted ? '<h3>Before loading</h3>Verify the accepted quantities against Primarius. Confirm only after the check.' :
+    sent ? '<h3>Waiting for the partner</h3>Replies appear here automatically. If the deadline passes without a reply, release the cases to the next partner.' : '<h3>Plan recalculated</h3>Review the remaining proposals before sending another offer.';
+}
+async function flowAction(key) {
+  const dialog=$('#flow');
+  if (key==='close') return dialog.close();
+  if (key==='preview') {flow.preview=true;return drawFlow()}
+  if (key==='edit'||key==='back') {
+    flow.edit=key==='edit';flow.version=S.version;flow.feedback='';return drawFlow();
+  }
+  if (key==='lock'||key==='unlock') {
+    const inputs=[...dialog.querySelectorAll('[data-adjust]')];
+    if (inputs.some(input=>!input.reportValidity())) return;
+    const cases=key==='lock'?Object.fromEntries(inputs.map(input=>[input.dataset.adjust,input.valueAsNumber])):null;
+    const before=S.numbers.cases_by.none;
+    const previous=S.proposed.find(o=>o.partner_id===flow.partner);
+    const affected=new Set(previous.lines.filter(l=>cases && cases[l.pallet_id]!==l.cases).map(l=>l.pallet_id));
+    const distribution = offers=>new Map(offers.filter(o=>o.partner_id!==flow.partner).map(o=>[o.partner_id,
+      o.lines.reduce((s,l)=>s+(affected.has(l.pallet_id)?l.cases:0),0)]));
+    const old=distribution(S.proposed);
+    const res=await api('/api/allocation',{partner_id:flow.partner,version:flow.version,cases});
+    if (res.error) {
+      if ($('#adjust-error')) $('#adjust-error').textContent=res.error;
+      else alert(res.error);
+      return;
+    }
+    flow.edit=false;
+    await refresh(true);
+    flow.version=S.version;
+    const changes=[...distribution(S.proposed)].map(([pid,count])=>[pid,count-(old.get(pid)||0)])
+      .filter(([,delta])=>delta>0).sort((a,b)=>b[1]-a[1]);
+    flow.feedback='Replanned · '+n(S.numbers.cases_by.proposed)+' cases proposed · '+n(S.numbers.cases_by.none)+' without a home'+
+      (before!==S.numbers.cases_by.none?' (previously '+n(before)+')':'')+'.';
+    if (changes.length) flow.feedback+=' On the adjusted pallets, '+changes.slice(0,3).map(([pid,d])=>pid+' +'+n(d)).join(', ')+'.';
+    drawFlow();return;
+  }
+  if (key==='transport') {
+    if (!$('#transport-ok')?.checked || !$('#receiving-ok')?.checked) return;
+    const res=await api('/api/offers/'+flow.offerId+'/transport',{transport:true,receiving:true,version:S.version});
+    await refresh(true);
+    if (!res.ok) alert('The offer changed. Review the latest reply before recording checks.');
+    return;
+  }
+  if (key!=='plan') {
+    if (key==='approve') {
+      const result=await api('/api/offers',{partner_id:flow.partner,review_version:flow.version});
+      if (!result.id) {dialog.close();await refresh(true);alert(result.error || 'Review the updated plan.');return}
+      flow.offerId=result.id;
+    } else {
+      const result=await api('/api/offers/'+flow.offerId+'/'+key,{});
+      if (!result.ok) {await refresh(true);return}
+    }
+    await refresh(true);
+    if (key==='approve') return;
+  }
+  dialog.close();tab=key==='confirm'?'sheet':'plan';history.replaceState(null,'','#'+tab);render();$('#tabs').scrollIntoView();
+}
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-tab],[data-act]');
   if (!t) return;
   if (t.dataset.tab) { tab = t.dataset.tab; history.replaceState(null, '', '#' + tab); return render(); }
   const act = t.dataset.act, id = t.dataset.id;
+  if (busy && act?.startsWith('flow-')) return;
   busy = true;
   try {
+    if (act==='settings') return $('#preferences').showModal();
+    if (act==='settings-close') return $('#preferences').close();
+    if (act==='discard-limit') {ask.answer=null;ask.question='';return renderAssistant()}
+    if (act==='apply-limit') {
+      const a=ask.answer;
+      if (!a?.change || a.stale || a.version!==S.version || t.disabled) return;
+      t.disabled=true;
+      try {
+        const r=await api('/api/surplus',{partner_id:a.change.partner_id,pounds:a.change.pounds,version:a.version});
+        ask.answer=null;ask.question='';ask.error=r.error||'';
+        await refresh(true);
+        if(r.ok) {
+          const pid=a.change.partner_id, o=S.proposed.find(x=>x.partner_id===pid);
+          ask.answer={title:pid+' · Limit updated',summary:(a.change.pounds===null?'Household estimate restored':n(a.change.pounds)+' lb limit saved')+'. '+(o?n(o.lines.reduce((s,l)=>s+l.cases,0))+' cases now proposed.':'No current proposal for this partner.'),source:a.source,version:S.version,asked_at:a.asked_at};
+          renderAssistant();
+        }
+      } catch(err){ask.answer=null;ask.error='Could not verify the update. Refresh before retrying.';renderAssistant()}
+      return;
+    }
+    if (act==='limit') {$('#preferences').close();return openLimit(id)}
+    if (act==='close-limit') return $('#capacity-editor').close();
+    if (act==='save-limit') {
+      const dlg=$('#capacity-editor'), field=$('#limit-lb');
+      if (!field.reportValidity()) return;
+      const result=await api('/api/surplus',{partner_id:$('#limit-pid').value,pounds:field.value===''?null:field.valueAsNumber,version:Number(dlg.dataset.version)});
+      if (!result.ok) {$('#limit-error').textContent=result.error;return}
+      dlg.close();await refresh(true);return;
+    }
+    if (act === 'release-lock') {
+      const result=await api('/api/allocation',{partner_id:id,cases:null,version:S.version});
+      if (result.error) alert(result.error);
+      return await refresh(true);
+    }
+    if (act === 'review') return showFlow(id, null);
+    if (act === 'follow') return showFlow(null, id);
+    if (act?.startsWith('flow-')) return await flowAction(act.slice(5));
     if (act === 'ask-open') { ask.open = !ask.open; ask.error = ''; render(); $('#ask-question')?.focus(); return; }
     if (act === 'ask-close') { ask.open = false; render(); return; }
     if (act === 'ask-suggest') {
@@ -599,7 +946,12 @@ document.addEventListener('click', async e => {
       if (how === null) return;
       await api(`/api/pallets/${id}/manual`, {cases, how});
     }
-    else if (act === 'reset') { if (!confirm('Clear today\'s offers, replies and reported food?')) return; await api('/api/reset', {}); replyOpen = {}; }
+    else if (act === 'reset') {
+      if (!confirm('Clear today\'s offers, replies and reported food?')) return;
+      $('#preferences').close();await api('/api/reset', {}); replyOpen = {}; note = {text:'', read:null};
+      ask = {open:false, question:'', answer:null, error:'', loading:false};
+      tab='move';history.replaceState(null,'','#move');window.scrollTo(0,0);
+    }
     await refresh(true);
   } finally { busy = false; }
 });

@@ -28,7 +28,7 @@ def _plan(app, *, settings=None, extra=None, held=None, asked=None, world=None):
         world or app.world, settings or app.state["settings"],
         app.state["incoming"] if extra is None else extra,
         current if held is None else held, blocked,
-        contacted if asked is None else asked, app.state["dates"],
+        contacted if asked is None else asked, app.state["dates"], app.state.get("locks"),
     )
 
 

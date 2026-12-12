@@ -253,6 +253,7 @@ def load(data_dir, today=None, miles_path=None, shelf_path=None):
             if (o.get("requested_date") or "") >= today.isoformat():
                 trips[o["partner_id"]].append({
                     "day": date.fromisoformat(o["requested_date"]), "order_no": o["order_no"],
+                    "ordered": int(num(o["total_cases_ordered"])) if o.get("total_cases_ordered") else None,
                     "kind": "pickup" if o.get("delivery_or_pickup") == "Pickup" else "delivery",
                     "time": o.get("time_partner_chose", ""), "status": o.get("status", ""), "window": "", "driver": ""})
     if sheets_path.exists():
@@ -381,6 +382,7 @@ def partner_view(world, settings):
                     continue
                 picked = t["status"] == "Picked"
                 trips.append({"kind": "pickup", "points": 50 if picked else 60, "day": t["day"],
+                              "order": {k: t.get(k) for k in ("order_no", "ordered", "status")},
                               "leaves": off + at, "arrives": off + at + load + travel,
                               "text": f"Already collecting order {t['order_no']} at the dock {when} at {clock(t['time'])}"
                                       + (" (order already picked, so this is an add-on)" if picked else "")})
@@ -405,6 +407,7 @@ def partner_view(world, settings):
                                  if world["miles"].get(world["partners"].get(q, {}).get("zip"), far) < miles)
                     arrive = start + travel + nearer * (settings["unload_minutes"] + 15)
                 trips.append({"kind": "delivery", "points": 40, "day": t["day"],
+                              "order": {k: t.get(k) for k in ("order_no", "ordered", "status", "note")},
                               "leaves": off + start - load, "arrives": off + arrive,
                               "text": f"Food bank truck already going there {when}, leaving about "
                                       f"{clock(f'{start // 60:02d}:{start % 60:02d}')}"
@@ -418,7 +421,7 @@ def partner_view(world, settings):
             "miles": miles, "travel": travel, "own_vehicle": p["gets_food_by"].startswith("Pickup"),
             "cap_cold": None if market else p["cold_pallets"] * world["pallet_lb"],
             "cap_dry": None if market else p["dry_pallets"] * world["pallet_lb"],
-            "cap_all": households * settings["lb_max_per_household"],
+            "cap_all": settings.get("surplus_limits", {}).get(pid, households * settings["lb_max_per_household"]),
             "cap_aim": households * min(settings["lb_per_household"], settings["lb_max_per_household"]),
             "cap_item": households * settings["lb_per_item"],
         }
@@ -694,14 +697,62 @@ def allocate(move, view, today, settings, held=(), blocked=frozenset(), joint=Tr
     return lines, unplaced
 
 
-def plan(world, settings, extra=(), held=(), blocked=frozenset(), asked=frozenset(), dates=None):
+def reserve_adjustments(move, view, today, settings, held, blocked, asked, locks):
+    """Reserve whole reviewed offers before solving for all remaining partners."""
+    by_id = {p["id"]: p for p in move}
+    free = {p["id"]: p["free"] for p in move}
+    room = Room(view)
+    for h in held:
+        pal, pid = h["pallet_id"], h["partner_id"]
+        if pal in free:
+            free[pal] -= h["cases"]
+            if pid in view:
+                room.take(pid, by_id[pal], h["cases"] * by_id[pal]["lb_case"])
+    fixed, errors = [], {}
+    for pid, quantities in locks.items():
+        if pid in asked or pid not in view:
+            errors[pid] = "Partner no longer available."
+            continue
+        rows = []
+        for pal, count in quantities.items():
+            if count == 0:
+                continue
+            if pal not in free or count > free[pal] or (pal, pid) in blocked:
+                errors[pid] = f"{pal} no longer has that many available cases."
+                break
+            p = by_id[pal]
+            score, dist, trip = fit(p, view[pid], today, settings)
+            if score is None:
+                errors[pid] = f"{pal} cannot be assigned. {dist}."
+                break
+            lbs = count * p["lb_case"]
+            if lbs > room.left(pid, p) + 1e-6:
+                errors[pid] = f"{p['item']} exceeds the partner limit. Reduce the quantity."
+                break
+            room.take(pid, p, lbs)
+            rows.append(dict(pallet_id=pal, partner_id=pid, cases=count, lbs=round(lbs),
+                             points=score, dist=dist, via=trip))
+        if pid not in errors:
+            fixed.extend(rows)
+            for row in rows:
+                free[row["pallet_id"]] -= row["cases"]
+    return fixed, errors
+
+
+def plan(world, settings, extra=(), held=(), blocked=frozenset(), asked=frozenset(), dates=None, locks=None):
     """The proposal staff see: offers grouped by partner, what has no home, and
     how the joint plan compares with placing one pallet at a time."""
     move, past = urgent(world, settings, extra, dates)
     view = partner_view(world, settings)
     today = world["today"]
+    fixed, errors = reserve_adjustments(move, view, today, settings, held, blocked, asked, locks or {})
+    held = [*held, *fixed]
+    pinned = {ln["partner_id"] for ln in fixed}
+    asked = set(asked) | pinned
     lines, unplaced = allocate(move, view, today, settings, held, blocked, joint=True, asked=asked)
     single, single_unplaced = allocate(move, view, today, settings, held, blocked, joint=False, asked=asked)
+    lines.extend(fixed)
+    single.extend(fixed)
     compare = {"joint_lbs": sum(ln["lbs"] for ln in lines), "single_lbs": sum(ln["lbs"] for ln in single),
                "joint_cases": sum(ln["cases"] for ln in lines), "single_cases": sum(ln["cases"] for ln in single)}
     if compare["single_cases"] > compare["joint_cases"]:
@@ -730,8 +781,10 @@ def plan(world, settings, extra=(), held=(), blocked=frozenset(), asked=frozense
         why.append({"yes": "On file as taking same-day offers", "call first": "On file as: call first",
                     "unknown": "Nobody knows yet if it takes same-day offers, so this offer finds out"}[pv["same_day"]])
         offers.append({
-            "partner_id": pid, "label": pv["label"], "type": pv["type"], "town": pv["town"], "zip": pv["zip"],
-            "trip": {"kind": trip["kind"], "text": trip["text"]}, "why": why,
+            "partner_id": pid, "locked": pid in pinned, "label": pv["label"], "type": pv["type"], "town": pv["town"], "zip": pv["zip"],
+            "trip": {"kind": trip["kind"], "text": trip["text"],
+                     "order": trip.get("order") if all(ln["via"].get("order") == trip.get("order")
+                                                       for ln in lns) else None}, "why": why,
             "answer_by": clock(f"{min(answer_by, 1439) // 60:02d}:{min(answer_by, 1439) % 60:02d}"), "when": f"{nice_date(d['date'], today)} at {clock(d['start'])}",
             "households": d["households"], "score": max(ln["points"] for ln in lns),
             "urgency": min(by_id[ln["pallet_id"]]["days_left"] for ln in lns),
@@ -744,4 +797,5 @@ def plan(world, settings, extra=(), held=(), blocked=frozenset(), asked=frozense
     offers.sort(key=lambda o: (o["urgency"], -o["score"], -o["lbs"], o["partner_id"]))
     return {
         "move": move, "past": past, "offers": offers, "unplaced": unplaced, "view": view, "compare": compare,
+        "lock_errors": errors,
     }

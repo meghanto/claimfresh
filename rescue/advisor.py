@@ -11,14 +11,14 @@ import scenarios
 
 
 ACTIONS = ("briefing", "bottlenecks", "explain", "no_extra_trips", "decline",
-           "incoming", "partner_limits", "clarify")
+           "incoming", "partner_limits", "change_surplus", "clarify")
 FIELDS = {
     "action": {"type": "string", "enum": list(ACTIONS)},
     **{k: {"type": "string"} for k in
        ("partner_id", "pallet_id", "item", "category", "storage", "arrives", "leave_by")},
     "cases": {"type": "integer"}, "lbs_per_case": {"type": "number"},
     "days_left": {"type": "integer"}, "no_cooler": {"type": "boolean"},
-    "max_cases": {"type": "integer"},
+    "max_cases": {"type": "integer"}, "pounds": {"type": "integer"},
 }
 SCHEMA = {"type": "object", "properties": FIELDS, "required": list(FIELDS),
           "additionalProperties": False}
@@ -32,6 +32,9 @@ decline: simulate one named partner declining an offer.
 partner_limits: simulate one named partner losing refrigeration (no_cooler),
 leaving the dock by leave_by, or taking at most max_cases total. Do not interpret
 a limit for a specific product as a total limit.
+change_surplus: propose changing one named partner's total surplus limit in
+pounds. Extract an explicit whole-pound amount, or use pounds=-1 to restore the
+estimated limit. This is a proposal only and never edits state.
 incoming: simulate an arrival. Extract item, category, storage, cases, lbs_per_case,
 days_left and arrives. Only use explicit quantities, storage, shelf life and arrival
 time. Category must be Bakery, Beverages, Dairy, Deli / prepared, Dry grocery,
@@ -60,6 +63,10 @@ def _local(question):
         if partners and re.search(r"\b(declines?|refuses?|says? no)\b", text):
             return dict(query, action="decline")
         if partners:
+            change = re.search(r"\b(?:set|change|limit)\b.*?\bto\s+(\d+)\s*(?:lb|lbs|pounds?)\b", text)
+            restore = re.search(r"\b(?:restore|reset|clear)\b.*\b(?:estimated|estimate|limit)\b", text)
+            if change or restore:
+                return dict(query, action="change_surplus", pounds=int(change[1]) if change else -1)
             limit = re.search(r"\b(?:only|at most|up to) (\d+) cases(?: total)?[.?! ]*$", text)
             cooler = re.search(r"\b(?:no cooler|cooler (?:is )?(?:broken|down)|loses refrigeration)\b", text)
             if limit or cooler:
@@ -110,6 +117,11 @@ def _checked(raw, question):
             raise ValueError("Give a nonnegative case limit.")
         if not (q["no_cooler"] or q["leave_by"] or q["max_cases"] is not None):
             raise ValueError("Specify a cooler outage, total case limit or departure time.")
+    if action == "change_surplus":
+        if not q["partner_id"]:
+            raise ValueError("Include a partner ID such as P-040.")
+        if q["pounds"] < -1 or q["pounds"] > 1000000:
+            raise ValueError("Give a nonnegative pound limit, or ask to restore the estimate.")
     if action == "incoming":
         if (not q["item"].strip() or not q["category"] or q["storage"] not in claude_help.STORAGE
                 or not 0 < q["cases"] <= 100000 or not 0 <= q["days_left"] <= 3650
@@ -137,6 +149,40 @@ def answer(snapshot, question):
     else:
         query = _checked(raw, question)
         source = "Claude"
+    if query["action"] == "change_surplus":
+        import copy
+        pid = query["partner_id"]
+        if pid not in snapshot.world["partners"]:
+            raise ValueError("Include one exact partner ID from the current partner list.")
+        pounds = None if query["pounds"] == -1 else query["pounds"]
+        preview = copy.deepcopy(snapshot)
+        def advance_preview():
+            preview.state["version"] += 1
+        preview.save = advance_preview
+        before = preview.view()
+        amounts = re.findall(r"(?<![\d.,-])(\d+)\s*(?:lbs?|pounds?)\b", question, re.I)
+        if pounds is None:
+            if amounts or not re.search(r"\b(restore|reset|clear|remove|revert)\b", question, re.I):
+                raise ValueError("Ask to restore a partner's estimated limit explicitly.")
+        elif len(amounts) != 1 or int(amounts[0]) != pounds:
+            raise ValueError("Give one exact whole-pound amount, for example 100 lb.")
+        error = preview.set_surplus(pid, pounds, preview.state["version"])
+        if error:
+            raise ValueError(error)
+        after = preview.view()
+        before_cases = sum(ln["cases"] for x in before["proposed"] if x["partner_id"] == pid for ln in x["lines"])
+        after_cases = sum(ln["cases"] for x in after["proposed"] if x["partner_id"] == pid for ln in x["lines"])
+        result = {"title": "Proposed surplus limit change",
+                  "summary": f"{pid} would use " + ("the estimated limit" if pounds is None else f"a {pounds:,} lb limit") + ".",
+                  "facts": [f"{pid} · {before_cases:,} → {after_cases:,} proposed cases.",
+                            f"{after['numbers']['cases_by']['none']} cases would have no home across the plan."],
+                  "next_step": "The current plan stays in place until you apply this change."}
+        if re.search(r"\b(what if|suppose|imagine|simulate|hypothetically|do not|don't)\b", question, re.I):
+            result.update(title="Surplus limit scenario", next_step="Simulation only. The current plan is unchanged.")
+            return dict(result, change=None, source=source, notice=notice, version=snapshot.state["version"],
+                        plan_time=snapshot.state["settings"]["plan_time"])
+        return dict(result, change={"partner_id": pid, "pounds": pounds}, source=source, notice=notice,
+                    version=snapshot.state["version"], plan_time=snapshot.state["settings"]["plan_time"])
     result = scenarios.run(snapshot, query)
     return dict(result, source=source, notice=notice, version=snapshot.state["version"],
-                plan_time=snapshot.state["settings"]["plan_time"])
+                plan_time=snapshot.state["settings"]["plan_time"], change=None)

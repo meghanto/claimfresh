@@ -218,6 +218,82 @@ class Offers(unittest.TestCase):
         self.assertEqual(total + after["numbers"]["cases_by"]["none"], after["numbers"]["cases"],
                          "every free case is planned or flagged")
 
+    def test_released_order_keeps_base_cases_out_of_add_on(self):
+        o = self.app.approve("P-032", "http://x")
+        self.assertEqual(o["order"], {"order_no": "SO900463", "ordered": 65, "status": "Released"})
+        self.assertIn("SO900463", o["message"])
+        self.assertEqual(sum(l["cases"] for l in o["lines"]), 27)
+        self.assertTrue(self.app.respond(o, [dict(o["lines"][0], cases=3)]))
+        self.assertFalse(self.app.set_status(o, "confirmed"))
+        self.assertTrue(self.app.confirm_transport(o, True, True))
+        self.assertTrue(self.app.set_status(o, "confirmed"))
+        sheet = self.app.view()["sheet"]
+        self.assertEqual(sum(row["cases"] for row in sheet), 3)
+        self.assertEqual(sheet[0]["order"]["order_no"], "SO900463")
+
+    def test_commitment_alert_includes_fully_promised_stock(self):
+        rows = self.app.view()["conflicts"]
+        self.assertEqual(sum(r["promised"] for r in rows), 23)
+        p = next(p for p in self.app.world["pallets"] if p["id"] == rows[0]["id"])
+        p["free"] = 0
+        self.app.save()
+        self.assertIn(p["id"], [r["id"] for r in self.app.view()["conflicts"]])
+
+    def test_surplus_limit_persists_and_zero_excludes_partner(self):
+        app = self.app
+        pid = "P-040"
+        v = app.view()
+        self.assertIsNone(app.set_surplus(pid, 100, v["version"]))
+        app = App(DATA, app.state_path)
+        offer = next(o for o in app.view()["proposed"] if o["partner_id"] == pid)
+        self.assertLessEqual(offer["lbs"], 100)
+        self.assertIsNone(app.set_surplus(pid, 0, app.view()["version"]))
+        self.assertFalse(any(o["partner_id"] == pid for o in app.view()["proposed"]))
+        self.assertIsNone(app.set_surplus(pid, None, app.view()["version"]))
+        self.assertEqual(app.view()["capacity"][pid], v["capacity"][pid])
+
+    def test_lock_replans_remaining_cases_survives_reload_and_is_consumed_once(self):
+        app = self.app
+        state = app.view()
+        offer = next(o for o in state["proposed"] if o["partner_id"] == "P-040")
+        q = {l["pallet_id"]: l["cases"] for l in offer["lines"]}
+        q[offer["lines"][0]["pallet_id"]] -= 1
+        self.assertIsNone(app.adjust_offer("P-040", q, state["version"]))
+        app = App(DATA, app.state_path)
+        v = app.view()
+        self.assertEqual(v["numbers"]["cases_by"]["proposed"], 431)
+        self.assertEqual(v["locks"]["P-040"], q)
+        self.assertTrue(app.adjust_offer("P-040", None, state["version"]))
+        for p in v["pallets"]:
+            self.assertLessEqual(sum(g["cases"] for g in p["going"]), p["free"])
+        approved = app.approve("P-040", "http://x")
+        self.assertEqual({l["pallet_id"]: l["cases"] for l in approved["lines"]}, q)
+        self.assertFalse(app.view()["locks"])
+        self.assertEqual(app.view()["numbers"]["cases_by"]["offered"], 10)
+
+    def test_lock_rejects_invalid_quantities_and_releases_on_unlock(self):
+        app = self.app
+        v = app.view()
+        proposal = v["proposed"][0]
+        pid = proposal["partner_id"]
+        q = {l["pallet_id"]: l["cases"] for l in proposal["lines"]}
+        pal = next(iter(q))
+        for bad in (-1, 1.5, 100000, True):
+            self.assertTrue(app.adjust_offer(pid, {**q, pal: bad}, v["version"]))
+            self.assertFalse(app.state["locks"])
+        q[pal] = 0
+        self.assertIsNone(app.adjust_offer(pid, q, v["version"]))
+        self.assertIsNone(app.adjust_offer(pid, None, app.view()["version"]))
+        self.assertEqual(app.view()["proposed"], v["proposed"])
+
+    def test_reviewed_offer_cannot_be_approved_after_replanning(self):
+        view = self.app.view()
+        pid = view["proposed"][0]["partner_id"]
+        self.app.save()
+        self.assertIsNone(self.app.approve(pid, "http://x", view["version"]))
+        self.assertEqual(self.app.state["offers"], [])
+        self.assertIsNotNone(self.app.approve(pid, "http://x", self.app.view()["version"]))
+
     def test_shortened_cutoff_blocks_existing_links_and_confirmation(self):
         for accepted in (False, True):
             with self.subTest(accepted=accepted):
@@ -239,8 +315,30 @@ class Offers(unittest.TestCase):
         self.app.respond(offer, [{"pallet_id": ln["pallet_id"], "cases": 1}])
         v = self.app.view()
         self.assertEqual(v["numbers"]["cases_by"]["accepted"], 1)
+        self.assertTrue(self.app.confirm_transport(offer, True, True))
         self.assertTrue(self.app.set_status(self.app.find(offer["id"]), "confirmed"))
         self.assertEqual(len(self.app.view()["sheet"]), 1)
+
+    def test_transport_and_receiving_confirmation_gate_warehouse_sheet(self):
+        offer = self.app.approve(self.app.view()["proposed"][0]["partner_id"], "http://x")
+        self.assertTrue(self.app.respond(offer, offer["lines"]))
+        self.assertEqual(self.app.view()["sheet"], [])
+        self.assertFalse(self.app.set_status(offer, "confirmed"))
+        self.assertTrue(self.app.confirm_transport(offer, True, False))
+        self.assertFalse(self.app.set_status(offer, "confirmed"))
+        self.assertTrue(self.app.confirm_transport(offer, True, True))
+        self.assertTrue(self.app.set_status(offer, "confirmed"))
+        self.assertTrue(self.app.view()["sheet"])
+
+    def test_amended_reply_clears_transport_confirmation(self):
+        offer = self.app.approve(self.app.view()["proposed"][0]["partner_id"], "http://x")
+        self.assertTrue(self.app.respond(offer, offer["lines"]))
+        self.assertTrue(self.app.confirm_transport(offer, True, True))
+        self.assertTrue(self.app.respond(offer, [{"pallet_id": ln["pallet_id"], "cases": 1}
+                                                 for ln in offer["lines"]]))
+        self.assertFalse(offer["transport_confirmed"])
+        self.assertFalse(offer["receiving_confirmed"])
+        self.assertFalse(self.app.set_status(offer, "confirmed"))
 
     def test_an_accepted_answer_can_change_until_the_answer_time_and_not_after(self):
         first = self.app.view()["proposed"][0]
@@ -262,6 +360,7 @@ class Offers(unittest.TestCase):
         first = self.app.view()["proposed"][0]
         offer = self.app.approve(first["partner_id"], "http://x")
         self.app.respond(offer, [{"pallet_id": ln["pallet_id"], "cases": ln["cases"]} for ln in offer["lines"]])
+        self.assertTrue(self.app.confirm_transport(offer, True, True))
         self.assertTrue(self.app.set_status(offer, "confirmed"))
         self.assertIsNone(self.app.room_to_change(offer), "once staff have checked Primarius, the partner calls")
         self.assertFalse(self.app.respond(offer, []))

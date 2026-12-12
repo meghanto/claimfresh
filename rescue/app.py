@@ -51,14 +51,16 @@ class App:
     def __init__(self, data_dir, state_path, today=None):
         self.data_dir, self.state_path, self.today = Path(data_dir), Path(state_path), today
         self.state = {"seq": 0, "version": 0, "offers": [], "incoming": [], "log": [], "dates": {}, "manual": [],
-                      "rolled": {}, "orders": [], "settings": dict(engine.DEFAULTS)}
+                      "rolled": {}, "orders": [], "locks": {}, "settings": dict(engine.DEFAULTS)}
         if self.state_path.exists():
             try:
                 self.state.update(json.loads(self.state_path.read_text()))
             except (json.JSONDecodeError, OSError):
                 pass
+        limits = self.state["settings"].get("surplus_limits", {})
         self.state["settings"] = {**engine.DEFAULTS, **{k: v for k, v in self.state["settings"].items()
                                                          if k in self.ON_THE_PAGE}}
+        self.state["settings"]["surplus_limits"] = limits
         self._cache = (None, None)
         self.load_exports()
 
@@ -237,8 +239,57 @@ class App:
             held, blocked, asked = self.held_and_blocked()
             self._cache = (self.state["version"], engine.plan(
                 self.world, self.state["settings"], self.state["incoming"], held, blocked, asked,
-                self.state["dates"]))
+                self.state["dates"], self.state["locks"]))
         return self._cache[1]
+
+    def set_surplus(self, pid, pounds, version):
+        self.keep_up()
+        if version != self.state["version"] or pid not in self.world["partners"]:
+            return "The plan changed. Review the current partner list."
+        if pounds is not None and (type(pounds) is not int or not 0 <= pounds <= 1000000):
+            return "Enter a whole number of pounds, or clear the field for the estimate."
+        if any(o["partner_id"] == pid and o["status"] in ("sent", "accepted", "confirmed")
+               for o in self.state["offers"]):
+            return "This partner already has an outstanding or confirmed offer. Review it first."
+        if pid in self.state["locks"]:
+            return "Unlock this partner’s quantities before changing the limit."
+        limits = self.state["settings"].setdefault("surplus_limits", {})
+        if pounds is None:
+            limits.pop(pid, None)
+        else:
+            limits[pid] = pounds
+        self.log(f"{pid} surplus limit changed to " + ("the household estimate" if pounds is None else f"{pounds} lb"), pid)
+        self.save()
+        return None
+
+    def adjust_offer(self, pid, quantities, version):
+        """Validate the entire proposal before replacing any previous lock."""
+        self.keep_up()
+        if version != self.state["version"]:
+            return "Plan changed. Reopen this offer to review the current quantities."
+        locks = dict(self.state["locks"])
+        if quantities is None and pid in locks:
+            del locks[pid]
+        else:
+            offer = next((o for o in self.plan()["offers"] if o["partner_id"] == pid), None)
+            if not offer or not isinstance(quantities, dict):
+                return "Review a current proposal first."
+            allowed = {l["pallet_id"] for l in offer["lines"]} | set(locks.get(pid, {}))
+            if set(quantities) != allowed or any(type(v) is not int or v < 0 for v in quantities.values()):
+                return "Use whole case counts for the listed pallets."
+            if not any(quantities.values()):
+                return "Keep at least one case in this offer."
+            locks[pid] = quantities
+            held, blocked, asked = self.held_and_blocked()
+            trial = engine.plan(self.world, self.state["settings"], self.state["incoming"],
+                                held, blocked, asked, self.state["dates"], locks)
+            if trial["lock_errors"]:
+                return next(iter(trial["lock_errors"].values()))
+        self.state["locks"] = locks
+        self.log(f"{pid} allocation " + ("locked" if pid in locks else "unlocked") +
+                 ". Replanned the remaining cases.", pid)
+        self.save()
+        return None
 
     # ---------------------------------------------------------------- what the page shows
 
@@ -343,19 +394,32 @@ class App:
 
         sheet = []
         for o in self.state["offers"]:
-            if o["status"] in ("accepted", "confirmed") and not self.past_cutoff(o):
+            if o["status"] == "confirmed" and not self.past_cutoff(o):
                 for ln in o["lines"]:
                     if ln["accepted"]:
                         p = by_id.get(ln["pallet_id"]) or next(
                             (x for x in self.world["pallets"] + self.state["incoming"] if x["id"] == ln["pallet_id"]), {})
                         sheet.append({"partner_id": o["partner_id"], "label": o["label"], "how": o["trip_text"],
+                                      "order": o.get("order"),
                                       "pallet_id": ln["pallet_id"], "location": p.get("location", ""),
                                       "item": ln["item"], "storage": ln["storage"], "cases": ln["accepted"],
-                                      "checked": o["status"] == "confirmed", "note": o.get("reply_note", "")})
+                                      "checked": True, "note": o.get("reply_note", "")})
         sheet.sort(key=lambda r: (r["partner_id"], r["location"]))
 
         today = self.world["today"]
+        conflicts = []
+        for p in self.world["pallets"]:
+            days = p["days_left"]
+            if not p["promised"] or days is None:
+                continue
+            adjusted = min(days, self.state["dates"].get(p["id"], days))
+            if adjusted < 0:
+                conflicts.append({"id": p["id"], "item": p["item"], "location": p["location"],
+                                  "promised": p["promised"], "days": -adjusted,
+                                  "basis": "Staff cutoff" if adjusted < days else self.use_by(p)[1]})
         return {
+            "conflicts": conflicts,
+            "capacity": {pid: pv["cap_all"] for pid, pv in pl["view"].items()},
             "version": self.state["version"],
             "today": f"{engine.DAY[today.weekday()]}, {today:%b} {today.day}",
             "plan_time": engine.clock(self.state["settings"]["plan_time"]),
@@ -367,6 +431,7 @@ class App:
                         "lbs_by": {k: round(v) for k, v in lbs.items()}, "cases_by": cases,
                         "trip_lbs": trip_lbs},
             "date_changes": date_changes,
+            "locks": self.state["locks"], "lock_errors": pl["lock_errors"],
             "compare": pl["compare"], "pallets": pallets,
             "past": [self.pallet_json(p) for p in pl["past"]],
             "proposed": offers, "offers": [dict(o, past_cutoff=self.past_cutoff(o))
@@ -402,27 +467,36 @@ class App:
             "nextday": "It would need to be collected at our dock in Conroe on a morning before your distribution.",
             "extra": "It would need an extra trip to our dock in Conroe today.",
         }[offer["trip_kind"]]
+        order_no = (offer.get("order") or {}).get("order_no")
+        if order_no:
+            how += f" These cases are in addition to order {order_no}."
         return (
             f"Hello,\n\nWe have short-life food available for your distribution {when}:\n\n{lines}\n\n{how}\n\n"
             f"Please answer by {offer['respond_by']} at this link. You can take all of it, a smaller amount, "
             f"or decline:\n{base_url}/partner?t={offer['token']}\n\n"
             "Thank you,\n[Your name], Montgomery County Food Bank")
 
-    def approve(self, partner_id, base_url):
-        group = next((o for o in self.view()["proposed"] if o["partner_id"] == partner_id), None)
-        if group is None:
+    def approve(self, partner_id, base_url, review_version=None):
+        current = self.view()
+        if review_version is not None and review_version != current["version"]:
+            return None
+        group = next((o for o in current["proposed"] if o["partner_id"] == partner_id), None)
+        if group is None or partner_id in current["lock_errors"]:
             return None
         offer = {
             "id": self.next_id("OF"), "token": secrets.token_urlsafe(8), "partner_id": partner_id,
             "label": group["label"], "type": group["type"], "town": group["town"], "status": "sent",
             "when": group["when"], "trip_kind": group["trip"]["kind"], "trip_text": group["trip"]["text"],
+            "order": group["trip"].get("order"),
             "respond_by": group["answer_by"],
             "lines": [{**ln, "accepted": None} for ln in group["lines"]],
             "reply_note": "", "read_by": "",
+            "transport_confirmed": False, "receiving_confirmed": False,
         }
         offer["subject"] = "Same-day food available: Montgomery County Food Bank"
         offer["message"] = self.message(offer, base_url)
         self.state["offers"].append(offer)
+        self.state["locks"].pop(partner_id, None)
         self.log(f"Staff approved an offer to {partner_id}: {sum(ln['cases'] for ln in offer['lines'])} cases", partner_id)
         self.save()
         return offer
@@ -465,6 +539,8 @@ class App:
             ln["accepted"] = max(0, min(most, want.get(ln["pallet_id"], 0)))
         took, asked = sum(ln["accepted"] for ln in offer["lines"]), sum(ln["cases"] for ln in offer["lines"])
         offer["status"] = "accepted" if took else "declined"
+        offer["transport_confirmed"] = False
+        offer["receiving_confirmed"] = False
         offer["reply_note"], offer["read_by"] = note, read_by
         self.log(f"{offer['partner_id']} " + ("changed their answer and " if changed else "")
                  + (f"accepted {took} of {asked} cases" if took else "declined")
@@ -473,6 +549,8 @@ class App:
         return True
 
     def set_status(self, offer, status):
+        if status == "confirmed" and not (offer.get("transport_confirmed") and offer.get("receiving_confirmed")):
+            return False
         ok = {"confirmed": ("accepted",), "expired": ("sent",), "cancelled": ("sent", "accepted")}[status]
         if offer["status"] not in ok or (status == "confirmed" and self.past_cutoff(offer)):
             return False
@@ -480,6 +558,14 @@ class App:
         self.log({"confirmed": f"Staff checked Primarius and confirmed {offer['partner_id']}'s food for the warehouse",
                   "expired": f"No reply from {offer['partner_id']}. The plan was redone without them",
                   "cancelled": f"Staff withdrew the offer to {offer['partner_id']}"}[status], offer["partner_id"])
+        self.save()
+        return True
+
+    def confirm_transport(self, offer, transport, receiving):
+        if offer["status"] != "accepted" or self.past_cutoff(offer):
+            return False
+        offer["transport_confirmed"] = bool(transport)
+        offer["receiving_confirmed"] = bool(receiving)
         self.save()
         return True
 
@@ -538,7 +624,7 @@ class App:
 
     def reset(self):
         self.state.update({"seq": 0, "offers": [], "incoming": [], "log": [], "dates": {}, "manual": [], "rolled": {},
-                           "orders": [],
+                           "orders": [], "locks": {},
                            "settings": dict(engine.DEFAULTS)})
         self.compose_trips()
         self.save()
@@ -574,6 +660,7 @@ class Handler(BaseHTTPRequestHandler):
         room = self.app.room_to_change(o)
         status = "cancelled" if self.app.past_cutoff(o) else o["status"]
         return {"label": o["label"], "status": status, "when": o["when"], "respond_by": o["respond_by"],
+                "order_no": (o.get("order") or {}).get("order_no"),
                 "how": o["trip_kind"], "can_change": room is not None, "phone": PHONE,
                 "lines": [{**{k: ln[k] for k in ("pallet_id", "item", "storage", "cases", "lbs", "use_by", "accepted")},
                            "estimated": bool(ln.get("estimated")),
@@ -641,9 +728,20 @@ class Handler(BaseHTTPRequestHandler):
             read = claude_help.read_reply(text, lines)
             return self.send({**read, "token": token})
         with LOCK:
+            if parts == ["api", "surplus"]:
+                if not isinstance(data.get("partner_id"), str) or "pounds" not in data:
+                    return self.send({"error": "Choose a partner and limit."}, 400)
+                error = app.set_surplus(data["partner_id"], data["pounds"], data.get("version"))
+                return self.send({"error": error} if error else {"ok": True}, 409 if error else 200)
+            if parts == ["api", "allocation"]:
+                pid = data.get("partner_id")
+                if not isinstance(pid, str) or "cases" not in data:
+                    return self.send({"error": "Choose a partner and quantities."}, 400)
+                error = app.adjust_offer(pid, data["cases"], data.get("version"))
+                return self.send({"error": error} if error else {"ok": True}, 409 if error else 200)
             if parts[:2] == ["api", "offers"] and len(parts) == 2:
-                o = app.approve(data.get("partner_id"), self.base_url())
-                return self.send(o or {"error": "That partner is no longer in the plan"}, 200 if o else 409)
+                o = app.approve(data.get("partner_id"), self.base_url(), data.get("review_version"))
+                return self.send(o or {"error": "The plan changed. Review the latest offer before approving."}, 200 if o else 409)
             if parts[:2] == ["api", "offers"] and len(parts) == 4:
                 o = app.find(offer_id=parts[2])
                 if not o:
@@ -652,6 +750,13 @@ class Handler(BaseHTTPRequestHandler):
                     o["message"] = str(data.get("message", ""))[:4000]
                     app.save()
                     return self.send(o)
+                if parts[3] == "transport":
+                    if data.get("version", app.state["version"]) != app.state["version"]:
+                        return self.send({"ok": False}, 409)
+                    ok = app.confirm_transport(o, data.get("transport") is True,
+                                                data.get("receiving") is True)
+                    return self.send({"ok": ok, "transport_confirmed": o.get("transport_confirmed", False),
+                                      "receiving_confirmed": o.get("receiving_confirmed", False)}, 200 if ok else 409)
                 if parts[3] == "record-reply":
                     if o["status"] != "sent" or data.get("token") != o["token"]:
                         return self.send({"error": "The offer changed. Review its latest status."}, 409)

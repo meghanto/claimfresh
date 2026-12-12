@@ -9,27 +9,29 @@
 <style>
 /* Page layout only. */
 *{box-sizing:border-box}
-header{background:var(--color-ink);color:#fff;padding:12px 16px}
+header{background:var(--color-ink);color:#fff;padding:8px 16px}
 header .in,main,footer,.bar-in{max-width:480px;margin:0 auto;width:100%}
 .brand{display:flex;align-items:center;gap:12px;font-weight:700;line-height:1.2}
-.langs{display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap}
+.langs{display:flex;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap}
 .langs img{width:28px;height:28px;background:#fff;border-radius:6px}
 .langs span{flex:1;font-size:1rem;line-height:1.2}
 .langs .cc-btn{padding:0 12px}
 .langs .cc-btn[aria-pressed="true"]{background:var(--color-attention);border-color:#fff;box-shadow:0 3px 0 #fff}
-main{padding:16px 16px 24px;display:grid;gap:16px}
+main{padding:12px 16px 184px;display:grid;gap:10px}
 h1{font-size:var(--font-heading);line-height:1.2;margin:0}
 h2{font-size:var(--font-label);margin:0}
 p{margin:0}
 .for{color:var(--color-muted)}
 .fact{display:flex;gap:12px;align-items:flex-start}
-.fact + .fact{margin-top:14px;padding-top:14px;border-top:2px solid var(--color-panel)}
+.fact + .fact{margin-top:10px;padding-top:10px;border-top:2px solid var(--color-panel)}
 .kicker{font-weight:700;color:var(--color-warning);font-size:1rem}
 .big{font-size:var(--font-label);font-weight:700;line-height:1.25}
 .trip{border:3px solid var(--color-warning);background:var(--tint-yellow)}
-.lines{display:grid;gap:12px}
-.line{display:grid;gap:12px}
-.line .cc-tile{width:64px;height:64px}
+.lines{display:grid;gap:8px}
+.line{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
+.line .fact{grid-column:1 / -1}
+.line .cc-tile{width:54px;height:54px}
+.line .date{min-width:0}
 .meta{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px}
 .date{display:flex;gap:8px;align-items:center;font-size:1rem}
 .date img{width:26px;height:26px;flex:none}
@@ -46,6 +48,35 @@ label.q{font-weight:600;display:block;margin-bottom:6px}
 .taken li{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .pending{background:var(--tint-yellow);border:2px solid var(--color-warning);border-radius:8px;padding:8px 12px;font-size:1rem}
 footer{padding:0 16px 28px;color:var(--color-muted);font-size:1rem;display:grid;gap:8px}
+/* The answer controls stay in reach while the partner reviews a long offer. */
+#bar.cc-actionbar{position:fixed;z-index:5;left:0;right:0;bottom:0;padding:8px 16px 12px}
+#bar .bar-in{max-width:480px;margin:0 auto}
+.offer-context{padding:12px 16px}.offer-context .fact + .fact{margin-top:8px;padding-top:8px}
+@media(max-width:390px){.line{grid-template-columns:1fr}.line .step{grid-column:1}.line .date{grid-column:1}.pair{grid-template-columns:1fr}.langs span{flex-basis:100%}}
+@media(min-width:600px) and (max-height:850px){header{padding-top:6px;padding-bottom:6px}.langs{margin-top:4px}.langs .cc-btn{min-height:42px}.offer-context{padding:10px 14px}.offer-context .cc-tile{width:40px;height:40px}.line{padding:10px 14px}.line .cc-tile{width:48px;height:48px}h1{font-size:1.45rem}main{gap:8px;padding-top:10px}}
+/* Compact partner view alongside the coordinator's offer. */
+.embedded{font-size:15px;line-height:1.25}
+.embedded header{padding:5px 10px}
+.embedded .brand,.embedded .offer-context .cc-tile,.embedded .line .cc-tile,.embedded .date img{display:none}
+.embedded .langs{margin:0}
+.embedded .cc-btn{min-height:40px;font-size:15px;padding:4px 10px}
+.embedded main{gap:6px;padding:8px 10px 130px}
+.embedded h1,.embedded h2{font-size:17px}
+.embedded .for,.embedded .date,.embedded .kicker,.embedded .langs span{font-size:14px}
+.embedded .big{font-size:15px}
+.embedded .offer-context,.embedded .line{padding:7px 10px}
+.embedded .offer-context .fact:first-child>div:last-child{display:flex;gap:8px;align-items:center}
+.embedded .offer-context .fact+.fact{margin-top:4px;padding-top:4px}
+.embedded .line{grid-template-columns:minmax(0,1fr) auto;gap:3px 6px}
+.embedded .line .fact,.embedded .line .date{grid-column:1}
+.embedded .meta{margin-top:3px}
+.embedded .line .step{grid-column:2;grid-row:1/3;display:grid;grid-template-columns:40px 43px 40px;gap:5px}
+.embedded .step .cc-btn,.embedded .step output{width:100%;min-width:0;height:40px;font-size:20px}
+.embedded .step span{grid-column:1/-1;text-align:center;font-size:14px}
+.embedded #bar.cc-actionbar{padding:6px 10px 10px}
+.embedded #bar .bar-in{display:grid;grid-template-columns:1.4fr 1fr;gap:6px}
+.embedded #bar .sum,.embedded #bar .pair{grid-column:1/-1}
+.embedded #bar .cc-btn:only-of-type{grid-column:1/-1}
 </style>
 </head>
 <body>
@@ -59,6 +90,7 @@ footer{padding:0 16px 28px;color:var(--color-muted);font-size:1rem;display:grid;
 <div id="bar" hidden></div>
 <footer id="foot"></footer>
 <script>
+if (window.parent !== window && document.referrer.startsWith(location.origin + '/')) document.body.classList.add('embedded');
 const token = new URLSearchParams(location.search).get('t');
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const $ = s => document.querySelector(s);
@@ -160,7 +192,7 @@ function trip(lb) {
   const [head, where, need] = t().trip[O.how] || t().trip.pickup;
   const drive = ['extra', 'nextday'].includes(O.how);  // the partner's own trip is a commitment: say so loudly
   return `<div class="fact">${tile(TRIP_PIC[O.how] || 'dock-pickup', drive ? 'amber' : 'blue')}
-    <div><div class="big">${esc(head)}</div><div>${esc(where(n(lb)))}</div><div>${drive ? `<b>${esc(need)}</b>` : esc(need)}</div></div></div>`;
+    <div><div class="big">${esc(head)}${O.order_no ? ' · '+esc(O.order_no) : ''}</div><div>${esc(where(n(lb)))}</div><div>${drive ? `<b>${esc(need)}</b>` : esc(need)}</div></div></div>`;
 }
 function callBlock() {
   return O.phone
@@ -195,7 +227,7 @@ function draw() {
   const open = O.status === 'sent' || editing;
   if (open) {
     page.innerHTML = `${warn}<div>${who}<h1>${esc(editing ? s.editTitle : s.title(s.when(O.when)))}</h1>${editing ? `<p>${esc(s.editHint)}</p>` : ''}</div>
-      <div class="cc-panel ${['extra', 'nextday'].includes(O.how) ? 'trip' : ''}">
+      <div class="cc-panel offer-context ${['extra', 'nextday'].includes(O.how) ? 'trip' : ''}">
         <div class="fact">${tile('answer-by', 'yellow')}<div><div class="kicker">${esc(s.answerBy)}</div><div class="big">${esc(O.respond_by)}</div></div></div>
         ${trip(pounds(l => l.cases))}</div>
       <h2>${esc(s.send)}</h2>
