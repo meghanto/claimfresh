@@ -40,6 +40,11 @@ DEFAULTS = {
     "last_delivery_by": "12:00",  # when a delivery has no window on a sheet yet
     "unload_minutes": 20,         # at an earlier stop on the same run
     "answer_minutes": 90,      # partners get this long to answer an offer
+    # The supplied exports do not say which pallets can be split. Food-bank
+    # staff can put IDs or item codes here after confirming a handling rule.
+    # Empty keeps the sample plan's existing case-level behavior.
+    "whole_pallet_ids": (),
+    "whole_pallet_item_codes": (),
 }
 PLANNED = {"pickup", "delivery", "truck"}  # trips that already exist
 # Value of placing one pound, by days left. The gaps are larger than any
@@ -144,6 +149,33 @@ def guideline(p):
                 "text": f"{row} · Code date {p['label_date']}. Donation cutoff {cutoff} ({rule})."}
     return {"status": "no_date", "row": row, "rule": rule,
             "text": f"No recorded code date. Check the label before offering. {row} — {rule}."}
+
+
+def date_assessment(p):
+    """Explain the planning date without treating an estimate as a food-safety rule.
+
+    `status` is deliberately separate from `guideline()`: the latter is the
+    Houston Food Bank donation reference, while this is the action ClaimFresh
+    should present to the coordinator before an offer goes out.
+    """
+    key = guideline_key(p)
+    if p["storage"] == "Frozen" and not p.get("label_date"):
+        return {"status": "hold", "confidence": "needs label",
+                "text": "Frozen food has no recorded label date. Check the label before offering it."}
+    if p.get("hfb_cutoff"):
+        return {"status": "ready", "confidence": "guideline matched",
+                "text": "Planning cutoff comes from the Houston Food Bank donation guideline."}
+    if p.get("label_date"):
+        return {"status": "review", "confidence": "label date only",
+                "text": "A label date is recorded, but no matching donation guideline was found. Staff must check the product."}
+    if p.get("item_code") == "P1152":
+        return {"status": "review", "confidence": "proposed cut-produce window",
+                "text": "This cut produce date is an estimate from the export. Confirm the label and the operational window before offering."}
+    if key:
+        return {"status": "review", "confidence": "estimated shelf life",
+                "text": "No label date is recorded. The planning date is an estimate and needs a label check before offering."}
+    return {"status": "review", "confidence": "estimated shelf life",
+            "text": "The planning date is an export estimate. Staff must check the product and date before offering."}
 
 
 def read_csv(path):
@@ -301,9 +333,15 @@ def load(data_dir, today=None, miles_path=None, shelf_path=None):
         days = shelf.get((p["category"], p["storage"]))
         if days is None or not p[SYSTEM_DATE]:
             p["days_left"] = None  # no cutoff is known, so it never goes on the board
+            p["date_assessment"] = date_assessment(p)
             continue
         p["days_left"] = (date.fromisoformat(p[SYSTEM_DATE][:10]) + timedelta(days=days) - today).days
         p["basis"] = RULE_BASIS
+        p["date_assessment"] = date_assessment(p)
+    # Donation-cutoff and label-date branches above return early. Fill their
+    # coordinator-facing assessment after all dates have been resolved.
+    for p in pallets:
+        p["date_assessment"] = date_assessment(p)
     return {
         "today": today, "pallets": pallets, "partners": partners, "dists": dists,
         "pickups": pickups, "deliveries": deliveries, "miles": miles, "trips": trips, "store_stops": stops,
@@ -572,6 +610,17 @@ class Flow:
                 v = self.to[e ^ 1]
 
 
+def can_split(pallet, settings):
+    """Whether staff have confirmed this pallet may be offered by case.
+
+    There is no split field in the supplied Primarius export. The default is
+    therefore deliberately permissive for the sample, while a confirmed ID or
+    item-code rule makes the restriction enforceable everywhere in the plan.
+    """
+    return (pallet["id"] not in set(settings.get("whole_pallet_ids", ()))
+            and pallet.get("item_code", "") not in set(settings.get("whole_pallet_item_codes", ())))
+
+
 def allocate(move, view, today, settings, held=(), blocked=frozenset(), joint=True, asked=frozenset()):
     """Place free cases with partners. `held` are cases already offered or
     accepted; `blocked` are (pallet, partner) pairs that said no; `asked` are
@@ -583,6 +632,7 @@ def allocate(move, view, today, settings, held=(), blocked=frozenset(), joint=Tr
     room = Room(view)
     by_id = {p["id"]: p for p in move}
     free = {p["id"]: p["free"] for p in move}
+    held_pallets = {h["pallet_id"] for h in held if h.get("cases", 0) > 0}
     for h in held:
         p = by_id.get(h["pallet_id"])
         if p is None:
@@ -595,6 +645,12 @@ def allocate(move, view, today, settings, held=(), blocked=frozenset(), joint=Tr
     why_not = defaultdict(lambda: defaultdict(int))
     for p in move:
         for pid, pv in view.items():
+            # A whole-only pallet must remain intact. A committed or held
+            # portion makes a new offer impossible, rather than offering the
+            # physically incomplete remainder as though it were a whole pallet.
+            if not can_split(p, settings) and (p["promised"] or p["id"] in held_pallets):
+                why_not[p["id"]]["whole pallet already has committed or held cases"] += 1
+                continue
             if pid in asked or (p["id"], pid) in blocked:
                 why_not[p["id"]]["already asked today"] += 1
                 continue
@@ -605,14 +661,33 @@ def allocate(move, view, today, settings, held=(), blocked=frozenset(), joint=Tr
                 options[(p["id"], pid)] = (points, d, via)
 
     cases = defaultdict(int)  # (pallet, partner) -> cases
+    # Whole-only pallets are assigned first and only when one partner has room
+    # for every currently free case. This keeps the restriction valid before
+    # the case-level min-cost flow consumes their capacity.
+    whole = [p for p in move if not can_split(p, settings) and free[p["id"]] > 0
+             and not p["promised"] and p["id"] not in held_pallets]
+    for p in sorted(whole, key=lambda x: (x["days_left"], len([1 for pal, _ in options if pal == x["id"]]), x["id"])):
+        count = free[p["id"]]
+        ranked = sorted((pid for pal, pid in options if pal == p["id"]),
+                        key=lambda pid: (-options[(p["id"], pid)][0], pid))
+        pid = next((candidate for candidate in ranked
+                    if room.left(candidate, p) + 1e-6 >= count * p["lb_case"]), None)
+        if pid is not None:
+            cases[(p["id"], pid)] = count
+            free[p["id"]] = 0
+            room.take(pid, p, count * p["lb_case"])
     if joint:
         g = Flow()
         edges = {}
         for p in move:
+            if not can_split(p, settings):
+                continue
             if free[p["id"]] > 0 and p["lb_case"] > 0:
                 g.edge("S", ("p", p["id"]), int(free[p["id"]] * p["lb_case"]), 0)
         for (pal, pid), (points, _, _) in options.items():
             p = by_id[pal]
+            if not can_split(p, settings):
+                continue
             if free[pal] <= 0 or p["lb_case"] <= 0:
                 continue
             # PLACE makes any extra pound placed worth more than any reshuffle, so the
@@ -650,6 +725,8 @@ def allocate(move, view, today, settings, held=(), blocked=frozenset(), joint=Tr
     # One pallet at a time, most urgent first. In joint mode this only tops up
     # the whole cases that rounding left behind.
     for p in move:
+        if not can_split(p, settings):
+            continue
         if free[p["id"]] <= 0 or p["lb_case"] <= 0:
             continue
         ranked = sorted((pid for (pal, pid) in options if pal == p["id"]),
@@ -680,13 +757,18 @@ def allocate(move, view, today, settings, held=(), blocked=frozenset(), joint=Tr
                     break
 
     lines = [{"pallet_id": pal, "partner_id": pid, "cases": n, "lbs": round(n * by_id[pal]["lb_case"]),
+              "can_split": can_split(by_id[pal], settings),
               "points": options[(pal, pid)][0], "dist": options[(pal, pid)][1], "via": options[(pal, pid)][2]}
              for (pal, pid), n in cases.items() if n > 0]
     unplaced = {}
     for p in move:
         if free[p["id"]] > 0:
             could = sum(1 for (pal, _) in options if pal == p["id"])
-            if could:
+            if not can_split(p, settings) and (p["promised"] or p["id"] in held_pallets):
+                reason = "Whole-pallet rule prevents a new offer because cases are already committed or held"
+            elif not can_split(p, settings):
+                reason = "Whole-pallet rule requires one partner with room for every available case"
+            elif could:
                 reason = (f"{could} partner{'s' if could != 1 else ''} could use it in time, "
                           "and all are at their limit for this food")
             else:

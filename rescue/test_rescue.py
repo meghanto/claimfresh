@@ -196,6 +196,15 @@ class Guideline(unittest.TestCase):
                           basis="category shelf life (our estimate)", days_left=1)
         self.assertEqual(engine.guideline(est)["status"], "no_date")
 
+    def test_date_assessment_keeps_estimates_and_missing_frozen_labels_in_review(self):
+        world = engine.load(DATA)
+        cut = next(p for p in world["pallets"] if p["item_code"] == "P1152" and not p["label_date"])
+        frozen = next(p for p in world["pallets"] if p["storage"] == "Frozen" and not p["label_date"])
+        matched = next(p for p in world["pallets"] if p.get("hfb_cutoff"))
+        self.assertEqual(cut["date_assessment"]["confidence"], "proposed cut-produce window")
+        self.assertEqual(frozen["date_assessment"]["status"], "hold")
+        self.assertEqual(matched["date_assessment"]["confidence"], "guideline matched")
+
 
 class Offers(unittest.TestCase):
     def setUp(self):
