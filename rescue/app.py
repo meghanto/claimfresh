@@ -248,11 +248,6 @@ class App:
             return "The plan changed. Review the current partner list."
         if pounds is not None and (type(pounds) is not int or not 0 <= pounds <= 1000000):
             return "Enter a whole number of pounds, or clear the field for the estimate."
-        if any(o["partner_id"] == pid and o["status"] in ("sent", "accepted", "confirmed")
-               for o in self.state["offers"]):
-            return "This partner already has an outstanding or confirmed offer. Review it first."
-        if pid in self.state["locks"]:
-            return "Unlock this partner’s quantities before changing the limit."
         limits = self.state["settings"].setdefault("surplus_limits", {})
         if pounds is None:
             limits.pop(pid, None)
@@ -261,6 +256,24 @@ class App:
         self.log(f"{pid} surplus limit changed to " + ("the household estimate" if pounds is None else f"{pounds} lb"), pid)
         self.save()
         return None
+
+    def reserved_summary(self):
+        """Existing offers retain their quantities when a planning limit changes."""
+        stock = {p["id"]: p for p in self.world["pallets"] + self.state["incoming"]}
+        totals = {}
+        for o in self.state["offers"]:
+            if o["status"] not in ("sent", "accepted", "confirmed"):
+                continue
+            row = totals.setdefault(o["partner_id"], {"cases": 0, "lbs": 0, "pending": False})
+            row["pending"] |= o["status"] == "sent"
+            for line in o["lines"]:
+                count = line["cases"] if o["status"] == "sent" else line["accepted"]
+                pallet = stock.get(line["pallet_id"])
+                row["cases"] += count
+                row["lbs"] += count * (pallet["lb_case"] if pallet else line["lbs"] / line["cases"])
+        for row in totals.values():
+            row["lbs"] = round(row["lbs"], 1)
+        return totals
 
     def adjust_offer(self, pid, quantities, version):
         """Validate the entire proposal before replacing any previous lock."""
@@ -420,6 +433,7 @@ class App:
         return {
             "conflicts": conflicts,
             "capacity": {pid: pv["cap_all"] for pid, pv in pl["view"].items()},
+            "reserved": self.reserved_summary(),
             "version": self.state["version"],
             "today": f"{engine.DAY[today.weekday()]}, {today:%b} {today.day}",
             "plan_time": engine.clock(self.state["settings"]["plan_time"]),

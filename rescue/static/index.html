@@ -397,6 +397,8 @@ function openLimit(pid){
     $('#limit-lb').value=limits[id]??'';
     $('#limit-current').textContent=S.capacity?.[id]!=null?(id in limits?'Staff limit':'Household estimate')+' · '+n(S.capacity[id])+' lb':'No upcoming distribution in the current window.';
     $('#limit-error').textContent='';
+    const held=S.reserved?.[id];
+    if (held) $('#limit-current').textContent+=' · '+held.cases+' cases already reserved (about '+held.lbs+' lb). Changes apply to new proposals only.';
   };
   select.onchange();dlg.dataset.version=S.version;dlg.showModal();
 }
@@ -864,6 +866,8 @@ document.addEventListener('click', async e => {
         if(r.ok) {
           const pid=a.change.partner_id, o=S.proposed.find(x=>x.partner_id===pid);
           ask.answer={title:pid+' · Limit updated',summary:(a.change.pounds===null?'Household estimate restored':n(a.change.pounds)+' lb limit saved')+'. '+(o?n(o.lines.reduce((s,l)=>s+l.cases,0))+' cases now proposed.':'No current proposal for this partner.'),source:a.source,version:S.version,asked_at:a.asked_at};
+          const held=S.reserved?.[pid];
+          if (held) ask.answer.facts=[held.cases+' cases remain reserved. Existing offers and warehouse quantities are unchanged.'];
           renderAssistant();
         }
       } catch(err){ask.answer=null;ask.error='Could not verify the update. Refresh before retrying.';renderAssistant()}

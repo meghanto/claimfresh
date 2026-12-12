@@ -86,6 +86,28 @@ class AdvisorTest(unittest.TestCase):
         self.assertEqual(before, self.app.state)
         self.assertFalse(self.app.state_path.exists())
 
+    def test_limit_changes_preserve_sent_accepted_and_confirmed_cases(self):
+        app = self.app
+        offer = app.approve("P-040", "http://x")
+        for status, limit in [("sent", 90), ("accepted", 80), ("confirmed", 60)]:
+            if status == "accepted":
+                self.assertTrue(app.respond(offer, offer["lines"]))
+            if status == "confirmed":
+                self.assertTrue(app.confirm_transport(offer, True, True))
+                self.assertTrue(app.set_status(offer, "confirmed"))
+            original = copy.deepcopy(app.state)
+            sheet = app.view()["sheet"]
+            with patch("claude_help._ask", side_effect=RuntimeError("Offline")):
+                result = advisor.answer(app, f"Set P-040 to {limit} lb")
+            self.assertEqual(original, app.state)
+            self.assertIn("already reserved", str(result["facts"]))
+            self.assertIsNone(app.set_surplus("P-040", limit, result["version"]))
+            self.assertEqual(original["offers"], app.state["offers"])
+            self.assertEqual(sheet, app.view()["sheet"])
+            self.assertFalse(any(o["partner_id"] == "P-040" for o in app.view()["proposed"]))
+        self.assertIsNone(app.set_surplus("P-040", 350, app.state["version"]))
+        self.assertEqual(app.view()["capacity"]["P-040"], 350)
+
     def test_local_surplus_restore_returns_null_change_without_mutation(self):
         before = copy.deepcopy(self.app.state)
         with patch("claude_help._ask", side_effect=RuntimeError("Offline")):

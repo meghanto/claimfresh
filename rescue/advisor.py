@@ -177,6 +177,16 @@ def answer(snapshot, question):
                   "facts": [f"{pid} · {before_cases:,} → {after_cases:,} proposed cases.",
                             f"{after['numbers']['cases_by']['none']} cases would have no home across the plan."],
                   "next_step": "The current plan stays in place until you apply this change."}
+        held = after["reserved"].get(pid)
+        if held:
+            result["facts"].append(f"{held['cases']} cases already reserved (about {held['lbs']:g} lb). Existing offers stay unchanged.")
+            limit = after["capacity"].get(pid, pounds)
+            if limit is not None and held["lbs"] > limit:
+                result["facts"].append("Reservations exceed the new limit. No additional cases can be proposed.")
+            if held["pending"]:
+                result["facts"].append("To revise an unanswered offer, withdraw it under Plan and offers and review the new proposal.")
+        if pid in after["lock_errors"]:
+            result["facts"].append("This limit would pause the locked allocation. Review the lock before approving.")
         if re.search(r"\b(what if|suppose|imagine|simulate|hypothetically|do not|don't)\b", question, re.I):
             result.update(title="Surplus limit scenario", next_step="Simulation only. The current plan is unchanged.")
             return dict(result, change=None, source=source, notice=notice, version=snapshot.state["version"],
