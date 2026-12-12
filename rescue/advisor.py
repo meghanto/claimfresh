@@ -141,7 +141,7 @@ def answer(snapshot, question):
     try:
         raw = claude_help._ask(SYSTEM, question, SCHEMA, compact=True)
     except RuntimeError as exc:
-        notice = "" if str(exc).startswith(("No Claude sign-in", "The Anthropic SDK")) else f"{exc}. Using local questions."
+        notice = "" if str(exc).startswith(("No Anthropic API key", "The Anthropic SDK")) else f"{exc}. Using local questions."
         try:
             query = _local(question)
         except ValueError as err:

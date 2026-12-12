@@ -1,44 +1,34 @@
 """Reading free text from a driver, a partner or the coordinator.
 
-Use the Anthropic SDK or an explicitly selected Claude Code Console profile.
+Claude requests use an explicit Anthropic API key.
 The allocation itself never uses a model.
 """
 import json
 import os
 import re
-import shutil
-import subprocess
-import tempfile
-from pathlib import Path
 
 MODEL = os.environ.get("RESCUE_CLAUDE_MODEL") or "claude-opus-5-5"
 STORAGE = ["Dry", "Refrigerated", "Frozen"]
-USE_CONSOLE = False
 _last_error = None
 
 
 def _client():
+    key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+    if not key:
+        return None, "No Anthropic API key configured. Set ANTHROPIC_API_KEY or start with --ask-key"
     try:
         import anthropic
     except ImportError:
-        return None, "The Anthropic SDK is not installed. Run: pip install anthropic"
-    profile = Path.home() / ".config" / "anthropic"  # where `ant auth login` keeps a sign-in
-    signed_in = (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")
-                 or (profile.is_dir() and any(p.is_file() for p in profile.rglob("*"))))
-    if not signed_in:
-        return None, "No Claude sign-in found. Run `ant auth login`, or set ANTHROPIC_API_KEY"
+        return None, "The Anthropic SDK is not installed. Run python -m pip install anthropic"
     workspace = os.environ.get("RESCUE_WORKSPACE_ID", "").strip()
     headers = {"anthropic-workspace-id": workspace} if workspace else {}
-    return anthropic.Anthropic(default_headers=headers), ""
+    return anthropic.Anthropic(api_key=key, default_headers=headers), ""
 
 
 def status():
-    if USE_CONSOLE:
-        why = "" if shutil.which("claude-use") and shutil.which("claude") else "Install claude-use and Claude Code"
-    else:
-        _, why = _client()
+    _, why = _client()
     return {"on": not why, "why": why or _last_error or "", "model": MODEL,
-            "via": "Console" if USE_CONSOLE else "API",
+            "via": "API",
             "last": "untried" if _last_error is None else ("failed" if _last_error else "ok")}
 
 
@@ -56,42 +46,17 @@ def _diagnosis(message, fallback):
     if "schema" in text or "output_config" in text:
         return "Claude rejected the structured output settings. Check model compatibility and the request schema"
     if "authentication" in text or "invalid api key" in text or "not logged in" in text:
-        return "Claude rejected the sign-in. Check the selected profile or key"
+        return "Claude rejected the API key. Check ANTHROPIC_API_KEY or restart with --ask-key"
     return fallback
 
 
-def _console(system, user, schema):
-    # Use the selected profile through its supported CLI, without reading any key.
-    # The question goes via stdin, never through a shell or command-line argument.
-    command = ["claude-use", "run", "console", "-p", "--tools", "", "--strict-mcp-config",
-               "--disable-slash-commands", "--no-chrome", "--no-session-persistence",
-               "--model", MODEL, "--effort", "low", "--output-format", "json",
-               "--system-prompt", system, "--json-schema", json.dumps(schema)]
-    env = {k: v for k, v in os.environ.items() if k not in
-           ("ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL")}
-    try:
-        with tempfile.TemporaryDirectory() as work:
-            process = subprocess.run(command, cwd=work, env=env, input=user, text=True,
-                                     capture_output=True, timeout=40)
-        payload = json.loads(process.stdout)
-    except subprocess.TimeoutExpired:
-        raise RuntimeError("The Claude Console request timed out") from None
-    except (OSError, ValueError):
-        raise RuntimeError("Could not run the Claude Console profile. Check claude-use run console auth status") from None
-    if process.returncode or not isinstance(payload, dict) or payload.get("is_error"):
-        raise RuntimeError(_diagnosis(payload, "The Claude Console request failed. Check the console profile"))
-    result = payload.get("structured_output")
-    if not isinstance(result, dict):
-        raise RuntimeError("Claude returned no structured answer")
-    return result
 
 
 def _ask(system, user, schema, *, compact=False):
     """One request, JSON back. Raises RuntimeError with a plain reason on any failure."""
     global _last_error
     try:
-        answer = (_console(system, user, schema) if USE_CONSOLE
-                  else _sdk(system, user, schema, compact=compact))
+        answer = _sdk(system, user, schema, compact=compact)
     except RuntimeError as error:
         _last_error = str(error)
         raise
@@ -112,7 +77,7 @@ def _sdk(system, user, schema, *, compact):
     try:
         resp = client.with_options(timeout=30.0, max_retries=0).messages.create(**request)
     except anthropic.AuthenticationError:
-        raise RuntimeError("Claude sign-in was rejected. Check the key or run `ant auth login` again")
+        raise RuntimeError("Claude rejected the API key. Check ANTHROPIC_API_KEY or restart with --ask-key") from None
     except anthropic.RateLimitError:
         raise RuntimeError("Claude is rate limited right now")
     except anthropic.APIStatusError as e:

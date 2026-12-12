@@ -77,6 +77,8 @@ When a product and label date match the [Houston Food Bank donation guidelines](
 
 ## Where Claude fits
 
+**Optional API setup.** Install the [Anthropic SDK](rescue/README.md#turning-claude-on) in the server environment. Supply `ANTHROPIC_API_KEY` through the server’s secret manager, or use `--ask-key` for a hidden terminal prompt. Without a key, ClaimFresh runs locally.
+
 Claude can interpret a driver’s note, a partner’s reply or a coordinator’s planning question. For questions, Claude selects a read-only operation and the [local scenario code](rescue/scenarios.py) calculates the result. Staff review proposed changes before they affect the plan. [Setup and data-sharing details](rescue/README.md#turning-claude-on)
 
 ## Before a pilot

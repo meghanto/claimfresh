@@ -67,23 +67,30 @@ Questions are independent. The app flags an answer when the plan changes. No que
 
 ### Turning Claude on
 
-The app works locally without a key. The suggested questions and common ID lookups use simple rules in local mode. For broader phrasing and incoming-food simulations, install the optional SDK once and start the server with the hidden key prompt. Stop any previous server on the same port first.
+ClaimFresh runs locally without credentials. To enable Claude, use an [Anthropic API key](https://platform.claude.com/keys/api-keys) from the food bank’s approved workspace. The server needs Python and the Anthropic SDK. Staff can use the browser without signing in to Claude.
 
-```
+**Install once** from the repository root.
+
+```sh
 python3 -m venv rescue/.venv
-rescue/.venv/bin/pip install anthropic
+rescue/.venv/bin/python -m pip install anthropic
+```
+
+**On a server**, configure the service to receive `ANTHROPIC_API_KEY` from its secret manager. Restart the service with the following command.
+
+```sh
+rescue/.venv/bin/python rescue/app.py
+```
+
+**For a local test**, run this instead and paste the key at the hidden prompt. The key lasts for that run only. Keep it out of shell commands, project files and browser forms.
+
+```sh
 rescue/.venv/bin/python rescue/app.py --ask-key
 ```
 
-Enter the key only at the terminal prompt. The app keeps it in the server process for this run. If the environment already supplies `ANTHROPIC_API_KEY`, omit `--ask-key`. Set `RESCUE_CLAUDE_MODEL` to override the model.
+**Check the connection.** Open [ClaimFresh](http://localhost:8765), select **Ask Claude** and enter “Morning briefing”. A **Claude** source on the answer confirms a successful request. **Local planner** means the local rules answered. Check the diagnostic if the request failed.
 
-Choose a personal [Developer API key](https://platform.claude.com/keys/api-keys) scoped to one workspace in the organization with your credits. If you already have an organization-wide key, supply the **workspace ID** from Console along with it. For example, run `RESCUE_WORKSPACE_ID=wrkspc_YOUR_ID rescue/.venv/bin/python rescue/app.py --ask-key`. [Anthropic explains the workspace header](https://platform.claude.com/docs/en/manage-claude/api-keys#select-a-workspace).
-
-On a machine with Claude Code and an existing `claude-use` Console profile, run `python3 rescue/app.py --claude-console` instead. This uses the profile's own API billing and requires no copied key. Only use one server per state file. Stop the previous server before switching modes. To try an isolated demo, add `--port 8782 --state /tmp/rescue-console-demo.json`.
-
-To remember this choice locally, create the empty marker `rescue/.use-claude-console`. Then `python3 rescue/app.py` uses that profile. Git ignores the marker. Remove it to return to the SDK or offline default. An explicit `--ask-key` takes precedence for that run.
-
-The header distinguishes configured credentials, a successful request and a failed request with local fallback. Ask a plan question to test the connection. Check the source on the answer. If the API rejects a request, the app shows a short diagnostic without the raw provider response. The app never switches billing profiles automatically.
+If your organization uses an organization-wide key, set `RESCUE_WORKSPACE_ID` to the approved workspace ID. To change the model, set `RESCUE_CLAUDE_MODEL` before starting the server.
 
 For plan questions, Claude receives the question and the fixed instructions for choosing a tool. Inventory, offers, links and partner records stay local. The separate intake and reply tools send the text staff submit and relevant category or offer-line details. Review the interpreted quantities before recording a reply. A cancelled preview leaves the offer unchanged.
 
@@ -100,7 +107,7 @@ For plan questions, Claude receives the question and the fixed instructions for 
 **Faked or stubbed for the demo:**
 
 - **Nothing is sent.** The app drafts the message; staff would send it. The partner's page runs on the same computer, so a real partner couldn't open the link yet. That needs hosting.
-- **Claude is optional.** The Console profile was tested live with a planning question and an intake note. Direct SDK tests use a simulated response. The original direct API session returned HTTP 400 and fell back to rules.
+- **Claude is optional.** Automated tests exercise the SDK with a simulated response. Verify the server’s key with a planning question before a pilot.
 - **The per-item limit is our assumption:** at most 6 lb of any one item per household. Storage on file and the 20 lb ceiling are firm.
 - **Miles are estimated.** The sample has no distances. `zip_miles.csv` holds our estimate of road miles from the warehouse (1 Food for Life Way, Conroe 77385) to each ZIP code, from 5 to 42 miles. Staff told us the real range is 5 to 48. Staff should correct the file.
 - **Other timing figures are our assumptions:** 40 mph, the dock opens at 8:00, and a partner gets up to 90 minutes to answer. A delivery that is not on a sheet yet is assumed to leave at 6 AM and arrive by noon. Unloading at an earlier stop is assumed to take 20 minutes. A partner's own vehicle is assumed to load in 15 minutes, like a truck.

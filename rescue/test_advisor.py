@@ -26,29 +26,14 @@ class AdvisorTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.app = App(DATA, Path(temp.name) / "state.json")
 
-    def test_console_uses_structured_results_and_no_inherited_key(self):
-        with patch.object(claude_help, "USE_CONSOLE", True), patch("claude_help.subprocess.run") as run:
-            run.return_value.returncode = 0
-            run.return_value.stdout = json.dumps({"structured_output": parsed("briefing")})
-            answer = advisor.answer(self.app, "Briefing")
-            self.assertEqual(answer["source"], "Claude")
-            self.assertEqual(claude_help.status()["last"], "ok")
-            args, opts = run.call_args
-            self.assertEqual(args[0][:3], ["claude-use", "run", "console"])
-            self.assertEqual(args[0][args[0].index("--tools")+1], "")
-            self.assertNotIn("ANTHROPIC_API_KEY", opts["env"])
-            self.assertEqual(opts["input"], "Briefing")
-            self.assertNotIn("Briefing", args[0])
-
-    def test_console_failure_reports_safe_diagnostic_and_falls_back(self):
-        with patch.object(claude_help, "USE_CONSOLE", True), patch("claude_help.subprocess.run") as run:
-            run.return_value.returncode = 1
-            run.return_value.stdout = json.dumps({"is_error": True, "result": "spend limit reached PRIVATE"})
-            answer = advisor.answer(self.app, "Briefing")
-            self.assertEqual("Local planner", answer["source"])
-            self.assertEqual(claude_help.status()["last"], "failed")
-            self.assertIn("usage limit", answer["notice"])
-            self.assertNotIn("PRIVATE", str(answer))
+    def test_no_api_key_keeps_personal_credentials_out_of_planner(self):
+        for key in ("", "   "):
+            with patch.dict("os.environ", {"ANTHROPIC_AUTH_TOKEN": "personal",
+                                           "ANTHROPIC_API_KEY": key}, clear=True):
+                self.assertFalse(claude_help.status()["on"])
+                answer = advisor.answer(self.app, "Briefing")
+                self.assertEqual(answer["source"], "Local planner")
+                self.assertNotIn("personal", str(answer))
 
     def test_api_diagnostics_do_not_echo_raw_error_text(self):
         for problem, hint in [("missing anthropic-workspace-id", "RESCUE_WORKSPACE_ID"),
@@ -187,6 +172,9 @@ class AdvisorTest(unittest.TestCase):
         def respond(request):
             body = json.loads(request.content)
             self.assertEqual("/v1/messages", request.url.path)
+            # SDK versions send the API key in either of these headers.
+            auth = (request.headers.get("x-api-key"), request.headers.get("authorization"))
+            self.assertIn(auth, [("dummy", None), (None, "Bearer dummy")])
             self.assertEqual("wrkspc_example", request.headers.get("anthropic-workspace-id"))
             self.assertEqual("json_schema", body["output_config"]["format"]["type"])
             self.assertEqual([{"role": "user", "content": "Morning briefing"}], body["messages"])
@@ -198,7 +186,8 @@ class AdvisorTest(unittest.TestCase):
             })
         with httpx.Client(transport=httpx.MockTransport(respond)) as http:
             constructor = anthropic.Anthropic
-            with patch.dict("os.environ", {"ANTHROPIC_API_KEY": "dummy", "RESCUE_WORKSPACE_ID": "wrkspc_example"}, clear=True), \
+            with patch.dict("os.environ", {"ANTHROPIC_API_KEY": "dummy", "ANTHROPIC_AUTH_TOKEN": "personal",
+                                           "RESCUE_WORKSPACE_ID": "wrkspc_example"}, clear=True), \
                  patch.object(anthropic, "Anthropic", side_effect=lambda **kw: constructor(
                      base_url="https://example.test", http_client=http, **kw)):
                 answer = advisor.answer(self.app, "Morning briefing")
