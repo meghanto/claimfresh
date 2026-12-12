@@ -433,6 +433,11 @@ def fit(pallet, pv, today, settings):
                 if start >= arrive + lead:
                     ways.append(dict(NEXT_DAY, leaves=1440, arrives=arrive, day=today + timedelta(days=1)))
         for via in ways:
+            # A coordinator's what-if can restrict a partner to leaving the
+            # dock by a given time today. Site arrival includes the drive back.
+            if (pv.get("dock_leave_by") is not None and via["kind"] in ("pickup", "extra", "nextday")
+                    and via["arrives"] - travel > pv["dock_leave_by"]):
+                continue
             points = via["points"] + {"yes": 10, "call first": 5}.get(pv["same_day"], 0) + {0: 20, 1: 10}.get(gap, 5)
             if best is None or (points, -via["leaves"]) > (best[0], -best[2]["leaves"]):
                 best = (points, d, via)

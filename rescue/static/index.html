@@ -55,6 +55,22 @@ th{font-size:14px;color:var(--dim);font-weight:700;background:var(--panel)} td.n
 @media(max-width:1000px){.cols,.plan{grid-template-columns:1fr} .decide{order:-1;position:static;max-height:none}}
 .headline{margin:0 0 10px} .headline .big{font-size:22px;line-height:1.25}
 .changed{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--yellow-bg);border:2px solid var(--warn);border-radius:12px;padding:8px 12px;margin-bottom:10px}
+/* The coordinator assistant is a working surface for questions, not another dashboard tile. */
+.ask-toggle{white-space:nowrap}
+.ask-panel{background:#eef5f8;border:2px solid var(--ink);border-radius:12px;margin:0 0 14px;padding:14px;box-shadow:0 3px 0 var(--edge)}
+.ask-head{display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;margin-bottom:8px}.ask-head h2{margin:0}.ask-head .pic{width:40px;height:40px}
+.ask-form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end;margin-top:10px}.ask-form textarea{min-height:72px}.ask-form .btn{min-width:142px}
+.ask-prompts{display:flex;gap:7px;flex-wrap:wrap;margin:8px 0 0}.ask-prompts button{background:#fff;text-align:left;min-height:48px;padding:4px 10px;box-shadow:0 2px 0 var(--blue)}
+.ask-answer{background:#fff;border:2px solid var(--edge);border-radius:10px;padding:12px;margin-top:12px;max-width:960px}.ask-answer h3{margin:0 0 3px}.ask-answer p{margin:5px 0}.ask-answer ul{margin:8px 0;padding-left:21px}.ask-answer .next{border-top:1px solid var(--line);padding-top:8px;margin-top:9px}
+.ask-status{margin:8px 0 0}.ask-error{background:var(--crit-bg);border:2px solid var(--crit);border-radius:8px;padding:7px 10px;color:var(--crit);margin-top:10px}
+@media(max-width:650px){
+  .ask-form,.cols,.plan{grid-template-columns:minmax(0,1fr)}
+  .ask-form .btn{width:100%}
+  .ask-panel,.ask-head>*{min-width:0;overflow-wrap:anywhere}
+  .ask-panel .chip,header .chip,.going{white-space:normal}
+  .box,.card{overflow-x:auto}
+  .wrap{padding-inline:12px}
+}
 /* Buttons look pressable: 48 px or taller, a 3 px edge underneath, 2 px of travel. One green primary per screen. */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:4px 16px;font:inherit;font-weight:600;line-height:1.2;border-radius:8px;
   border:2px solid var(--blue);background:#fff;color:var(--blue);box-shadow:0 3px 0 var(--blue);cursor:pointer;text-decoration:none;transition:transform .1s,box-shadow .1s}
@@ -90,6 +106,7 @@ details{margin:6px 0} summary{cursor:pointer;font-weight:600;min-height:32px}
   <label class="sub" style="display:flex;align-items:center;gap:6px;margin:0" title="Keep the time on the real clock, so the plan keeps up as truck runs leave">
     <input type="checkbox" id="clock" data-check="follow_clock"> follow the clock</label>
   <span class="chip" id="claude"></span>
+  <button class="btn small ask-toggle" data-act="ask-open" aria-controls="assistant" aria-expanded="false">Ask about the plan</button>
   <button class="btn small" data-act="reset">Start the day over</button>
 </header>
 <div class="wrap">
@@ -97,12 +114,14 @@ details{margin:6px 0} summary{cursor:pointer;font-weight:600;min-height:32px}
   <div class="tiles" id="tiles"></div>
   <div class="meter" id="meter"></div>
   <nav id="tabs"></nav>
+  <section id="assistant" class="noprint" aria-label="Decision assistant" aria-live="polite"></section>
   <main id="view"></main>
 </div>
 <footer class="credit">Pictograms: OpenMoji (openmoji.org), CC BY-SA 4.0.</footer>
 <script>
 let order = {partner_id: '', kind: 'pickup', day: 0, time: '08:30'};
 let S = null, tab = location.hash.slice(1) || 'move', note = {text: '', read: null}, replyOpen = {}, busy = false;
+let ask = {open: false, question: '', answer: null, error: '', loading: false};
 const $ = s => document.querySelector(s);
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const n = x => Number(x || 0).toLocaleString('en-US');
@@ -127,8 +146,11 @@ function render() {
   if (document.activeElement !== $('#now')) $('#now').value = S.settings.plan_time;
   $('#now').disabled = S.settings.follow_clock; $('#clock').checked = S.settings.follow_clock;
   $('#claude').className = 'chip ' + (S.claude.on ? 'good' : '');
-  $('#claude').textContent = S.claude.on ? 'Claude reads notes and replies' : 'Claude is off: using keyword rules';
+  $('#claude').textContent = S.claude.on ? 'Claude configured' : 'Local mode';
   $('#claude').title = S.claude.on ? S.claude.model : S.claude.why;
+  const askToggle = document.querySelector('[data-act="ask-open"]');
+  askToggle.setAttribute('aria-expanded', String(ask.open));
+  askToggle.textContent = ask.open ? 'Close plan questions' : 'Ask about the plan';
   const N = S.numbers, c = N.cases_by, l = N.lbs_by;
   $('#tiles').innerHTML = [
     ['Needs to move', `${n(N.pallets)} pallets`, `${n(N.cases)} free cases · ${n(N.lbs)} lb`],
@@ -148,7 +170,63 @@ function render() {
     ['incoming', 'Trucks and orders', S.trucks.filter(t => !t.rolled_in).length + S.incoming.length + S.new_orders.length, 'truck'],
     ['sheet', 'Warehouse sheet', S.sheet.length, 'warehouse-sheet'], ['learned', 'What we have learned', S.learned.length, 'partner']];
   $('#tabs').innerHTML = tabs.map(t => `<button class="${tab === t[0] ? 'on' : ''}" data-tab="${t[0]}"><img src="/design/pictograms/${t[3]}.svg" alt="" onerror="this.style.display='none'">${t[1]} <span class="count">${t[2]}</span></button>`).join('');
+  renderAssistant();
   $('#view').innerHTML = {move: viewMove, plan: viewPlan, incoming: viewIncoming, sheet: viewSheet, learned: viewLearned}[tab]();
+}
+
+function renderAssistant() {
+  const host = $('#assistant');
+  if (!ask.open) { host.innerHTML = ''; return; }
+  const prompts = ['What needs my attention first?', 'What could prevent placement?', 'What if partners cannot make extra trips today?'];
+  const answer = ask.answer;
+  const answerVersion = answer && Number.isFinite(Number(answer.version)) ? Number(answer.version) : null;
+  const stale = answer && (answer.stale || (answerVersion !== null && answerVersion !== S.version));
+  const source = answer?.source || (S.claude.on ? 'Claude' : 'Local planner');
+  const state = ask.loading ? '<span class="chip blue">Checking the current plan…</span>'
+    : `<span class="chip ${source === 'Claude' ? 'good' : 'blue'}">${esc(source)}</span>`;
+  const result = answer ? `<div class="ask-answer" tabindex="-1" id="ask-answer">
+      <div class="row" style="margin:0"><h3>${esc(answer.title || 'Plan answer')}</h3></div>
+      <p>${esc(answer.summary || '')}</p>
+      ${Array.isArray(answer.facts) && answer.facts.length ? `<ul>${answer.facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul>` : ''}
+      ${answer.next_step ? `<p class="next"><b>Next step</b><br>${esc(answer.next_step)}</p>` : ''}
+      ${answer.notice ? `<p class="small dim">${esc(answer.notice)}</p>` : ''}
+      <p class="small dim">Asked at ${esc(answer.asked_at || '')}${answer.plan_time ? ` · plan time ${esc(answer.plan_time)}` : ''}.
+        ${stale ? '<span class="chip serious">The plan changed. Ask again before acting.</span>' : 'This answer reflects the current plan.'}</p>
+    </div>` : '';
+  host.innerHTML = `<div class="ask-panel">
+    <div class="ask-head">${pic('message', 'blue')}<div><h2>Ask about the plan</h2>
+      <p class="small dim" style="margin:2px 0 0">Explore a decision without changing any offers. The local planner calculates the results.</p></div>
+      <span class="grow"></span>${state}<button class="btn small" data-act="ask-close">Close</button></div>
+    <form id="ask-form" class="ask-form">
+      <div><label for="ask-question">What do you need to decide?</label>
+        <textarea id="ask-question" maxlength="600" placeholder="What if P-040 declines?" aria-describedby="ask-help" ${ask.loading ? 'readonly' : ''}>${esc(ask.question)}</textarea>
+        <div id="ask-help" class="small dim">${S.claude.on ? 'Claude receives your question only.' : 'Local mode. Try a suggested question or ask about an ID.'} Use synthetic data and IDs only. Leave out names and contact details.</div></div>
+      <button class="btn primary" type="submit" ${ask.loading ? 'disabled' : ''}>${ask.loading ? 'Checking plan…' : 'Ask about it'}</button>
+    </form>
+    <div class="ask-prompts" aria-label="Suggested questions">${prompts.map(q => `<button class="btn small" type="button" data-act="ask-suggest" data-question="${esc(q)}">${esc(q)}</button>`).join('')}</div>
+    ${ask.error ? `<div class="ask-error" role="alert">${esc(ask.error)}</div>` : ''}${result}
+  </div>`;
+}
+
+async function askPlan(question) {
+  if (ask.loading) return;
+  ask.answer = null;
+  const clean = String(question || '').trim();
+  if (!clean) { ask.error = 'Enter a question about the plan.'; renderAssistant(); return; }
+  ask.question = clean; ask.error = ''; ask.loading = true; renderAssistant();
+  try {
+    const r = await fetch('/api/ask', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({question: clean})});
+    if (r.status === 404) throw new Error('Restart the Same-Day Rescue server to enable plan questions.');
+    const body = await r.json();
+    if (!r.ok || body.error) throw new Error(body.error || 'The plan question could not be completed.');
+    ask.answer = {...body, asked_at: new Date().toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'})};
+    ask.error = '';
+  } catch (err) {
+    ask.error = err.message || 'The plan question could not be completed.';
+  } finally {
+    ask.loading = false; renderAssistant();
+    if (ask.answer) $('#ask-answer')?.focus();
+  }
 }
 
 function useBy(p) {
@@ -231,7 +309,8 @@ function viewPlan() {
       <b>${n(sum(o.lines))} cases · ${n(o.lbs)} lb</b></div>
     <ul>${o.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>
     ${lineTable(o.lines)}
-    <button class="btn ${i === 0 ? 'primary' : ''}" data-act="approve" data-id="${esc(o.partner_id)}">Approve and draft the offer</button></div>`;
+    <div class="row"><button class="btn ${i === 0 ? 'primary' : ''}" data-act="approve" data-id="${esc(o.partner_id)}">Approve and draft the offer</button>
+      <button class="btn small" data-act="ask-suggest" data-question="Why is ${esc(o.partner_id)} a proposed recipient?">Ask why this partner</button></div></div>`;
   const checks = S.offers.filter(o => o.status === 'accepted').map((o, i) => `<div class="card">
     <div class="head mid">${pic('accepted', 'green')}<h3>${esc(o.partner_id)}</h3>
       <span class="dim">accepted ${n(o.lines.reduce((a, l) => a + (l.accepted || 0), 0))} of ${n(sum(o.lines))} cases</span></div>
@@ -418,6 +497,14 @@ document.addEventListener('click', async e => {
   const act = t.dataset.act, id = t.dataset.id;
   busy = true;
   try {
+    if (act === 'ask-open') { ask.open = !ask.open; ask.error = ''; render(); $('#ask-question')?.focus(); return; }
+    if (act === 'ask-close') { ask.open = false; render(); return; }
+    if (act === 'ask-suggest') {
+      if (ask.loading) return;
+      ask.open = true; render();
+      $('#assistant').scrollIntoView({block: 'start'});
+      await askPlan(t.dataset.question); return;
+    }
     if (act === 'approve') await api('/api/offers', {partner_id: id});
     else if (act === 'approveall') { for (const o of S.proposed) await api('/api/offers', {partner_id: o.partner_id}); }
     else if (['confirm', 'expire', 'cancel'].includes(act)) await api(`/api/offers/${id}/${act}`, {});
@@ -426,7 +513,19 @@ document.addEventListener('click', async e => {
       const text = document.querySelector(`[data-reply="${id}"]`).value;
       if (!text.trim()) return;
       t.disabled = true; t.textContent = 'Reading…';
-      await api(`/api/offers/${id}/reply`, {text});
+      const offer = S.offers.find(o => o.id === id);
+      const preview = await api(`/api/offers/${id}/preview-reply`, {text});
+      t.disabled = false; t.textContent = 'Read the reply';
+      if (preview.error === 'not found') { alert('Restart the Same-Day Rescue server to enable reply review.'); return; }
+      if (preview.error) { alert(preview.error); return; }
+      const amounts = preview.lines.map((line, i) =>
+        `${offer.lines[i].item} (${line.pallet_id}) — ${line.cases} of ${offer.lines[i].cases} cases`);
+      const review = [`Review ${offer.partner_id}’s reply before changing the plan.`, text,
+        preview.read_by === 'Claude' ? 'Claude interpreted these quantities' : 'Keyword estimate. Check each quantity carefully.',
+        ...amounts, preview.note, 'Record these exact quantities? Cancel if the reply is unclear.'].filter(Boolean);
+      if (!confirm(review.join('\n\n'))) return;
+      const result = await api(`/api/offers/${id}/record-reply`, preview);
+      if (result.error) alert(result.error);
       replyOpen[id] = false;
     }
     else if (act === 'copy') {
@@ -461,8 +560,14 @@ document.addEventListener('click', async e => {
     await refresh(true);
   } finally { busy = false; }
 });
+document.addEventListener('submit', e => {
+  if (e.target.id !== 'ask-form') return;
+  e.preventDefault();
+  askPlan($('#ask-question')?.value);
+});
 document.addEventListener('input', e => {
   const t = e.target;
+  if (t.id === 'ask-question') ask.question = t.value;
   if (t.id === 'note') note.text = t.value;
   if (t.dataset.f && note.read) {
     if (t.dataset.f === 'catstore') [note.read.category, note.read.storage] = t.value.split('|');

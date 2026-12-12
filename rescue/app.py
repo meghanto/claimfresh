@@ -9,6 +9,7 @@ food bank system, and it sends nothing: staff copy each message and send it
 themselves.
 """
 import argparse
+import copy
 import json
 import os
 import secrets
@@ -19,6 +20,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import advisor
 import claude_help
 import engine
 
@@ -587,13 +589,46 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             self.post()
-        except Exception as e:  # a bad request must not take the app down
-            self.send({"error": f"Something went wrong: {e}"}, 500)
+        except Exception:  # Never echo SDK exception details to the browser.
+            self.send({"error": "The request failed. Refresh the plan and try again."}, 500)
+
+    def ask(self, data):
+        # A network call must never block the partner reply queue. The assistant
+        # works on a private snapshot even if the coordinator changes the plan.
+        if not isinstance(data, dict) or set(data) != {"question"}:
+            return self.send({"error": "Send one question about the plan."}, 400)
+        with LOCK:
+            self.app.keep_up()
+            snapshot = copy.deepcopy(self.app)
+        try:
+            result = advisor.answer(snapshot, data["question"])
+        except ValueError as err:
+            return self.send({"error": str(err)}, 400)
+        with LOCK:
+            self.app.keep_up()
+            result["stale"] = result["version"] != self.app.state["version"]
+        return self.send(result)
 
     def post(self):
         parts = self.path.split("?")[0].strip("/").split("/")
+        if parts == ["api", "ask"]:
+            if self.headers.get_content_type() != "application/json" or int(self.headers.get("Content-Length", 0)) > 8192:
+                return self.send({"error": "Send a short question as JSON."}, 400)
+            return self.ask(self.body())
         data = self.body()
         app = self.app
+        if len(parts) == 4 and parts[:2] == ["api", "offers"] and parts[3] == "preview-reply":
+            with LOCK:
+                offer = app.find(offer_id=parts[2])
+                if not offer or offer["status"] != "sent":
+                    return self.send({"error": "This offer is no longer waiting for a reply."}, 409)
+                lines = copy.deepcopy(offer["lines"])
+                token = offer["token"]
+            text = str(data.get("text", "")).strip()
+            if not text or len(text) > 2000 or advisor.PRIVATE.search(text):
+                return self.send({"error": "Use a short synthetic reply without contacts, keys or links."}, 400)
+            read = claude_help.read_reply(text, lines)
+            return self.send({**read, "token": token})
         with LOCK:
             if parts[:2] == ["api", "offers"] and len(parts) == 2:
                 o = app.approve(data.get("partner_id"), self.base_url())
@@ -606,12 +641,18 @@ class Handler(BaseHTTPRequestHandler):
                     o["message"] = str(data.get("message", ""))[:4000]
                     app.save()
                     return self.send(o)
-                if parts[3] == "reply":
-                    read = claude_help.read_reply(str(data.get("text", ""))[:2000], o["lines"])
-                    ok = app.respond(o, read["lines"], read.get("note", ""),
-                                     "Claude, from a pasted reply" if read["read_by"] == "Claude"
-                                     else "keyword rules, from a pasted reply")
-                    return self.send({"ok": ok, **read})
+                if parts[3] == "record-reply":
+                    if o["status"] != "sent" or data.get("token") != o["token"]:
+                        return self.send({"error": "The offer changed. Review its latest status."}, 409)
+                    lines = data.get("lines", [])
+                    if len(lines) != len(o["lines"]) or any(
+                        ln.get("pallet_id") != original["pallet_id"] or type(ln.get("cases")) is not int
+                        or not 0 <= ln["cases"] <= original["cases"]
+                        for ln, original in zip(lines, o["lines"])
+                    ):
+                        return self.send({"error": "Check the quantities for every item."}, 400)
+                    ok = app.respond(o, lines, str(data.get("note", ""))[:2000], "staff-reviewed reply")
+                    return self.send({"ok": ok})
                 if parts[3] in ("confirm", "expire", "cancel"):
                     ok = app.set_status(o, {"confirm": "confirmed", "expire": "expired", "cancel": "cancelled"}[parts[3]])
                     return self.send({"ok": ok})
@@ -667,7 +708,18 @@ def main():
     ap.add_argument("--state", default=HERE / "state.json", help="where the app keeps its own notes")
     ap.add_argument("--today", default=None, help="planning date, YYYY-MM-DD (default: read from the exports)")
     ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--ask-key", action="store_true", help="prompt privately for an Anthropic API key for this run")
     a = ap.parse_args()
+    if a.ask_key:
+        import getpass
+        import sys
+        if not sys.stdin.isatty():
+            ap.error("--ask-key requires an interactive terminal")
+        key = getpass.getpass("Anthropic API key (hidden, this run only): ").strip()
+        if not key:
+            ap.error("No key entered. Omit --ask-key to run offline.")
+        os.environ["ANTHROPIC_API_KEY"] = key
+        os.environ.pop("ANTHROPIC_AUTH_TOKEN", None)
     Handler.app = App(a.data, a.state, a.today)
     server = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
     print(f"Same-Day Rescue is running at http://localhost:{a.port}  (Ctrl+C to stop)")

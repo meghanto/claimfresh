@@ -1,4 +1,4 @@
-"""Reading free text: a driver's note about food on its way, and a partner's reply.
+"""Reading free text from a driver, a partner or the coordinator.
 
 Claude does this when the Anthropic SDK and a sign-in are present. Without
 them, plain keyword rules do a rougher job, so the app always runs. The
@@ -9,7 +9,7 @@ import os
 import re
 from pathlib import Path
 
-MODEL = "claude-opus-5-5"
+MODEL = os.environ.get("RESCUE_CLAUDE_MODEL") or "claude-opus-5-5"
 STORAGE = ["Dry", "Refrigerated", "Frozen"]
 
 
@@ -31,24 +31,26 @@ def status():
     return {"on": client is not None, "why": why, "model": MODEL}
 
 
-def _ask(system, user, schema):
+def _ask(system, user, schema, *, compact=False):
     """One request, JSON back. Raises RuntimeError with a plain reason on any failure."""
     client, why = _client()
     if client is None:
         raise RuntimeError(why)
     import anthropic
     request = dict(
-        model=MODEL, max_tokens=16000, system=system,
+        model=MODEL, max_tokens=2048 if compact else 16000, system=system,
         messages=[{"role": "user", "content": user}],
         output_config={"effort": "low", "format": {"type": "json_schema", "schema": schema}},
     )
     try:
-        try:
-            # If a safety check declines the request, the API retries on a fallback model.
-            resp = client.beta.messages.create(
-                betas=["server-side-fallback-2026-07-01"], fallbacks="default", **request)
-        except (TypeError, anthropic.BadRequestError):
-            resp = client.messages.create(**request)  # an SDK or account without server-side fallbacks
+        if compact:
+            resp = client.with_options(timeout=20.0, max_retries=0).messages.create(**request)
+        else:
+            try:
+                resp = client.beta.messages.create(
+                    betas=["server-side-fallback-2026-07-01"], fallbacks="default", **request)
+            except (TypeError, anthropic.BadRequestError):
+                resp = client.messages.create(**request)
     except anthropic.AuthenticationError:
         raise RuntimeError("Claude sign-in was rejected. Check the key or run `ant auth login` again")
     except anthropic.RateLimitError:

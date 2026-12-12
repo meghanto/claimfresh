@@ -51,20 +51,34 @@ A path to follow:
 8. On **What needs to move**, use "Bring the date in" on a pallet with no label date, or "Placed another way" for food staff placed by phone.
 9. **Start the day over** (top right) clears everything.
 
-To run the checks: `cd rescue && python3 test_rescue.py`
+Run all checks from the project root with `python3 -m unittest discover -s rescue`. Use `rescue/.venv/bin/python` in place of `python3` to include the offline Anthropic SDK check.
+
+### Ask about the plan
+
+Choose **Ask about the plan** in the staff header or **Ask why this partner** on a proposal. Try these questions on a fresh sample day.
+
+- “What needs my attention first?” checks pending replies and proposed deadlines.
+- “What if partners cannot make extra trips today?” reruns the planner. At 7 AM on the sample day the proposal drops from 609 cases to 452. These are proposed quantities, not accepted food.
+- “What if P-040 declines?” releases that partner's pending offer in a private copy and checks the alternatives. Other holds remain in place.
+- “Why PID487623?” shows the pallet's timing, storage and proposed recipients.
+
+With Claude enabled, try “What if P-040 loses refrigeration, can take only 3 cases total and must leave the dock by 8:45 AM?” or “Could we place 20 cases of dry bread, 25 lb each, arriving at 2 PM with one day left?” Include the units and check the assumptions in the answer. A case limit simulates a partial acceptance, taking the most urgent proposed lines first. The app then replans the rest. It does not save temporary constraints.
+
+Questions are independent. The app flags an answer when the plan changes. No question can approve an offer, change the plan or communicate with a partner. Use only synthetic operational details and IDs. Leave keys, names and contact details out of all free text.
 
 ### Turning Claude on
 
-Claude reads the two kinds of free text: a driver's note, and a partner's reply pasted from a text or email. Without it, simple keyword rules do a rougher job, and the chip at the top says which is in use.
+The app works locally without a key. The suggested questions and common ID lookups use simple rules in local mode. For broader phrasing and incoming-food simulations, install the optional SDK once and start the server with the hidden key prompt. Stop any previous server on the same port first.
 
 ```
 python3 -m venv rescue/.venv
 rescue/.venv/bin/pip install anthropic
-export ANTHROPIC_API_KEY=...        # in the terminal only, never in a file
-rescue/.venv/bin/python rescue/app.py
+rescue/.venv/bin/python rescue/app.py --ask-key
 ```
 
-If you have Anthropic's `ant` command, `ant auth login` works in place of the key.
+Enter the key only at the terminal prompt. The app keeps it in the server process for this run. If the environment already supplies `ANTHROPIC_API_KEY`, omit `--ask-key`. Set `RESCUE_CLAUDE_MODEL` to override the model. “Claude configured” means the server found credentials. Check the source on the answer to see whether the request succeeded.
+
+For plan questions, Claude receives the question and the fixed instructions for choosing a tool. Inventory, offers, links and partner records stay local. The separate intake and reply tools send the text staff submit and relevant category or offer-line details. Review the interpreted quantities before recording a reply. A cancelled preview leaves the offer unchanged.
 
 ## What's real and what's faked
 
@@ -74,7 +88,7 @@ If you have Anthropic's `ant` command, `ant auth login` works in place of the ke
 - Plans all pallets together under each partner's limits, and shows how that compares with placing one pallet at a time.
 - The full offer loop: approve, draft, partner answers, plan redone, staff confirm, warehouse sheet.
 - Incoming food reported by staff joins the plan.
-- Twenty-five automated checks cover the plan, the date cutoff, the trip and timing rules, the truck roll-in, new orders, export reloads, the donation guideline and the offer loop.
+- Automated checks cover the planner, offers, scenario comparisons, review of pasted replies, stale answers and the optional SDK request using a simulated response.
 
 **Faked or stubbed for the demo:**
 
@@ -141,7 +155,7 @@ Both pages use the Civic Console design in `../design/` (rules in `design/README
 
 The partner's page has an English and Spanish switch. The Spanish has not been checked by food bank staff and says so on the page; food names stay in English. The page shows a call button when the coordinator's office line is set: `RESCUE_COORDINATOR_PHONE="..." python3 rescue/app.py`. Without it the page shows a sentence and no number.
 
-Claude does two things. It built the tool with us during the day, checking each idea against the sample data. In the app, it reads free text that rules handle badly: a driver's handwritten-style note becomes a pallet record for staff to check, and a partner's reply ("we can take the bread but only 10 of the milk, picking up at 11") becomes accepted amounts. The plan itself comes from the rules, so the same morning always gives the same proposal and every reason can be read.
+Claude helped build the tool and can interpret a driver's note, a pasted reply or a coordinator's question. For plan questions, `advisor.py` validates the chosen operation and `scenarios.py` computes the answer using the local planner. The model has no write operations.
 
 ## What the food bank would need to use this
 
