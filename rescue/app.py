@@ -708,8 +708,14 @@ def main():
     ap.add_argument("--state", default=HERE / "state.json", help="where the app keeps its own notes")
     ap.add_argument("--today", default=None, help="planning date, YYYY-MM-DD (default: read from the exports)")
     ap.add_argument("--port", type=int, default=8765)
-    ap.add_argument("--ask-key", action="store_true", help="prompt privately for an Anthropic API key for this run")
+    auth = ap.add_mutually_exclusive_group()
+    auth.add_argument("--ask-key", action="store_true", help="prompt privately for an Anthropic API key for this run")
+    auth.add_argument("--claude-console", action="store_true", help="use the existing claude-use console profile")
     a = ap.parse_args()
+    # Per-laptop opt-in only. A shared checkout should never choose a billing
+    # profile on another team member's machine.
+    claude_help.USE_CONSOLE = a.claude_console or (
+        not a.ask_key and (HERE / ".use-claude-console").is_file())
     if a.ask_key:
         import getpass
         import sys
@@ -723,7 +729,8 @@ def main():
     Handler.app = App(a.data, a.state, a.today)
     server = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
     print(f"Same-Day Rescue is running at http://localhost:{a.port}  (Ctrl+C to stop)")
-    print("Claude: " + ("on" if claude_help.status()["on"] else "off. " + claude_help.status()["why"]))
+    connection = claude_help.status()
+    print("Claude: " + (connection["via"] + " configured" if connection["on"] else "off. " + connection["why"]))
     try:
         server.serve_forever()
     except KeyboardInterrupt:

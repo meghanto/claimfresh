@@ -132,6 +132,7 @@ async function api(path, body) {
 async function refresh(force) {
   const s = await api('/api/state');
   if (force || !S || s.version !== S.version) { S = s; render(); }
+  else { S.claude = s.claude; renderClaudeStatus(); }
 }
 const typing = () => ['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement?.tagName);
 setInterval(() => { if (!typing() && !busy) refresh(); }, 2500);
@@ -141,13 +142,19 @@ const STATE = {manual: ['', 'placed by staff'], proposed: ['', 'proposed'], offe
 const STATUS = {sent: ['blue', 'Waiting for a reply'], accepted: ['good', 'Accepted'], declined: ['crit', 'Declined'],
   expired: ['', 'No reply'], confirmed: ['good', 'Checked in Primarius'], cancelled: ['', 'Withdrawn']};
 
+function renderClaudeStatus() {
+  const c = S.claude, label = c.via ? 'Claude · ' + c.via : 'Claude';
+  const chip = $('#claude');
+  chip.className = 'chip ' + (!c.on ? '' : c.last === 'failed' ? 'serious' : c.last === 'ok' ? 'good' : 'blue');
+  chip.textContent = !c.on ? 'Local mode' : c.last === 'failed' ? 'Claude failed · local fallback'
+    : c.last === 'ok' ? label + ' connected' : label + ' configured';
+  chip.title = c.why || c.model;
+}
 function render() {
   $('#day').textContent = S.today;
   if (document.activeElement !== $('#now')) $('#now').value = S.settings.plan_time;
   $('#now').disabled = S.settings.follow_clock; $('#clock').checked = S.settings.follow_clock;
-  $('#claude').className = 'chip ' + (S.claude.on ? 'good' : '');
-  $('#claude').textContent = S.claude.on ? 'Claude configured' : 'Local mode';
-  $('#claude').title = S.claude.on ? S.claude.model : S.claude.why;
+  renderClaudeStatus();
   const askToggle = document.querySelector('[data-act="ask-open"]');
   askToggle.setAttribute('aria-expanded', String(ask.open));
   askToggle.textContent = ask.open ? 'Close plan questions' : 'Ask about the plan';
@@ -181,7 +188,7 @@ function renderAssistant() {
   const answer = ask.answer;
   const answerVersion = answer && Number.isFinite(Number(answer.version)) ? Number(answer.version) : null;
   const stale = answer && (answer.stale || (answerVersion !== null && answerVersion !== S.version));
-  const source = answer?.source || (S.claude.on ? 'Claude' : 'Local planner');
+  const source = answer?.source || (S.claude.on ? 'Ask Claude' : 'Local planner');
   const state = ask.loading ? '<span class="chip blue">Checking the current plan…</span>'
     : `<span class="chip ${source === 'Claude' ? 'good' : 'blue'}">${esc(source)}</span>`;
   const result = answer ? `<div class="ask-answer" tabindex="-1" id="ask-answer">
@@ -189,7 +196,7 @@ function renderAssistant() {
       <p>${esc(answer.summary || '')}</p>
       ${Array.isArray(answer.facts) && answer.facts.length ? `<ul>${answer.facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul>` : ''}
       ${answer.next_step ? `<p class="next"><b>Next step</b><br>${esc(answer.next_step)}</p>` : ''}
-      ${answer.notice ? `<p class="small dim">${esc(answer.notice)}</p>` : ''}
+      ${answer.notice ? `<p class="ask-error">${esc(answer.notice)}</p>` : ''}
       <p class="small dim">Asked at ${esc(answer.asked_at || '')}${answer.plan_time ? ` · plan time ${esc(answer.plan_time)}` : ''}.
         ${stale ? '<span class="chip serious">The plan changed. Ask again before acting.</span>' : 'This answer reflects the current plan.'}</p>
     </div>` : '';
@@ -449,6 +456,7 @@ function viewIncoming() {
         <span class="small dim">${S.claude.on ? 'Claude reads it.' : 'Claude is off, so keyword rules read it. ' + esc(S.claude.why)}</span></div>
       ${r ? `<p class="small" style="margin-top:12px"><span class="chip ${r.read_by === 'Claude' ? 'good' : ''}">Read by ${r.read_by === 'Claude' ? 'Claude' : 'keyword rules'}</span>
           ${r.unclear ? ' ' + esc(r.unclear) : ''}</p>
+        ${S.claude.on && r.claude_error ? `<p class="ask-error">${esc(r.claude_error)}. Review the local estimate.</p>` : ''}
         <div class="form">
           <div><label>Food</label><input data-f="item" value="${esc(r.item)}"></div>
           <div><label>Category and storage</label><select data-f="catstore">${cats}</select></div>
@@ -521,6 +529,7 @@ document.addEventListener('click', async e => {
       const amounts = preview.lines.map((line, i) =>
         `${offer.lines[i].item} (${line.pallet_id}) — ${line.cases} of ${offer.lines[i].cases} cases`);
       const review = [`Review ${offer.partner_id}’s reply before changing the plan.`, text,
+        S.claude.on ? preview.claude_error : '',
         preview.read_by === 'Claude' ? 'Claude interpreted these quantities' : 'Keyword estimate. Check each quantity carefully.',
         ...amounts, preview.note, 'Record these exact quantities? Cancel if the reply is unclear.'].filter(Boolean);
       if (!confirm(review.join('\n\n'))) return;
