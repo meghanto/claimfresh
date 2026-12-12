@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Food available today: Montgomery County Food Bank</title>
+<!-- Civic Console: colours, buttons, tiles and chips live in design/civic-console.css. Rules: design/README.md -->
+<link rel="stylesheet" href="/design/civic-console.css">
+<style>
+/* Page layout only. */
+*{box-sizing:border-box}
+header{background:var(--color-ink);color:#fff;padding:12px 16px}
+header .in,main,footer,.bar-in{max-width:480px;margin:0 auto;width:100%}
+.brand{display:flex;align-items:center;gap:12px;font-weight:700;line-height:1.2}
+.langs{display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap}
+.langs img{width:28px;height:28px;background:#fff;border-radius:6px}
+.langs span{flex:1;font-size:1rem;line-height:1.2}
+.langs .cc-btn{padding:0 12px}
+.langs .cc-btn[aria-pressed="true"]{background:var(--color-attention);border-color:#fff;box-shadow:0 3px 0 #fff}
+main{padding:16px 16px 24px;display:grid;gap:16px}
+h1{font-size:var(--font-heading);line-height:1.2;margin:0}
+h2{font-size:var(--font-label);margin:0}
+p{margin:0}
+.for{color:var(--color-muted)}
+.fact{display:flex;gap:12px;align-items:flex-start}
+.fact + .fact{margin-top:14px;padding-top:14px;border-top:2px solid var(--color-panel)}
+.kicker{font-weight:700;color:var(--color-warning);font-size:1rem}
+.big{font-size:var(--font-label);font-weight:700;line-height:1.25}
+.trip{border:3px solid var(--color-warning);background:var(--tint-yellow)}
+.lines{display:grid;gap:12px}
+.line{display:grid;gap:12px}
+.line .cc-tile{width:64px;height:64px}
+.meta{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px}
+.date{display:flex;gap:8px;align-items:center;font-size:1rem}
+.date img{width:26px;height:26px;flex:none}
+.step{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.step .cc-btn{width:56px;padding:0;font-size:1.6rem}
+.step output{min-width:64px;height:48px;padding:0 8px;display:inline-flex;align-items:center;justify-content:center;
+  font-size:1.5rem;font-weight:700;border:2px solid var(--color-ink);border-radius:8px;background:#fff}
+label.q{font-weight:600;display:block;margin-bottom:6px}
+.note{width:100%;min-height:48px;font:inherit;padding:10px 12px;border:2px solid var(--color-border);border-radius:8px;background:#fff;color:inherit}
+.sum{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cc-btn img{width:26px;height:26px}
+.taken{margin:0;padding:0;list-style:none;display:grid;gap:8px}
+.taken li{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.pending{background:var(--tint-yellow);border:2px solid var(--color-warning);border-radius:8px;padding:8px 12px;font-size:1rem}
+footer{padding:0 16px 28px;color:var(--color-muted);font-size:1rem;display:grid;gap:8px}
+</style>
+</head>
+<body>
+<header><div class="in">
+  <div class="brand"><span class="cc-tile"><img src="/design/pictograms/home.svg" alt=""></span><div>Montgomery County<br>Food Bank</div></div>
+  <div class="langs"><img src="/design/pictograms/language.svg" alt=""><span>Language / Idioma</span>
+    <button class="cc-btn" data-lang="en" aria-pressed="true">English</button>
+    <button class="cc-btn" data-lang="es" aria-pressed="false">Español</button></div>
+</div></header>
+<main id="page">Loading…</main>
+<div id="bar" hidden></div>
+<footer id="foot"></footer>
+<script>
+const token = new URLSearchParams(location.search).get('t');
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const $ = s => document.querySelector(s);
+const n = x => Number(x || 0).toLocaleString('en-US');
+// Rule 1: a pictogram always sits next to its words, so the picture itself carries no alt text.
+const img = name => `<img src="/design/pictograms/${name}.svg" alt="">`;
+const tile = (name, tint) => `<span class="cc-tile ${tint}">${img(name)}</span>`;
+
+const T = {
+  en: {
+    forWho: l => `For ${l}`, title: w => `Short-life food for your distribution ${w}`, answerBy: 'Please answer by',
+    trip: {
+      extra: ['Pickup required today', lb => `Conroe warehouse · about ${lb} lb`, 'You will need to arrange transportation.'],
+      nextday: ['Pickup required before your distribution', lb => `Conroe warehouse · about ${lb} lb`, 'You will need to arrange transportation, on a morning before your distribution.'],
+      pickup: ['Added to the order you already collect', lb => `Our Conroe dock · about ${lb} lb more to load`, 'No extra trip.'],
+      delivery: ['Comes on our truck with your order', lb => `About ${lb} lb`, 'Only if our dispatcher confirms there is room on the truck.'],
+      truck: ['Comes on our truck', lb => `About ${lb} lb`, 'It rides the truck that drops your market pallets.'],
+    },
+    send: 'What we can send', store: {shelf: 'Shelf', cold: 'Keep chilled', frozen: 'Frozen'},
+    bestUsed: u => `Best used ${u}`, estimate: 'Our estimate: no date on the label. Please check it when you collect.',
+    of: m => `of ${m} cases`, fewer: i => `Fewer cases of ${i}`, more: i => `More cases of ${i}`,
+    noteQ: 'Anything we should know?', notePh: 'A pickup time, a question',
+    cases: c => c === 1 ? '1 case' : `${n(c)} cases`, about: lb => `about ${lb} lb`,
+    nothing: 'Nothing chosen yet. Use + to choose cases.',
+    acceptAll: c => `Accept all ${n(c)} cases`, accept: c => `Accept ${c === 1 ? '1 case' : n(c) + ' cases'}`, notNow: 'Not this time',
+    thanks: 'Thank you', youTook: c => `You accepted ${c === 1 ? '1 case' : n(c) + ' cases'}`,
+    willConfirm: 'The food bank will confirm before it leaves the warehouse.',
+    canChange: t => `You can change your answer until ${t}.`, change: 'Change my answer',
+    editTitle: 'Change your answer', editHint: 'You can take more only where food is still free.',
+    changeTo: c => `Change to ${c === 1 ? '1 case' : n(c) + ' cases'}`, keep: 'Keep my answer', takeNone: 'Take none after all',
+    confirmed: 'Confirmed by the food bank', setAside: c => `${c === 1 ? '1 case is' : n(c) + ' cases are'} set aside for you`,
+    callToChange: 'To change it, call the Retail Sourcing Coordinator.',
+    declined: 'Thanks for letting us know', declinedMore: 'We will offer this food to another partner. Nothing else changes for your order.',
+    expired: 'This offer has closed', expiredMore: 'The answer time has passed, so the food was offered to another partner.',
+    cancelled: 'This offer was withdrawn', cancelledMore: 'The food bank took this offer back. Nothing else changes for your order.',
+    call: 'Call the coordinator', callText: 'Questions? Call the Retail Sourcing Coordinator at the food bank.',
+    bad: 'This offer link is not valid.', notSaved: 'That answer could not be saved. This is where the offer stands now.',
+    when: w => w, useBy: u => u,
+  },
+  es: {
+    forWho: l => `Para ${l}`, title: w => `Alimentos de corta duración para su distribución ${w}`, answerBy: 'Responda antes de las',
+    trip: {
+      extra: ['Hay que recogerlo hoy', lb => `Almacén de Conroe · unas ${lb} lb`, 'Usted tendrá que organizar el transporte.'],
+      nextday: ['Hay que recogerlo antes de su distribución', lb => `Almacén de Conroe · unas ${lb} lb`, 'Usted tendrá que organizar el transporte, una mañana antes de su distribución.'],
+      pickup: ['Se agrega al pedido que usted ya recoge', lb => `Nuestro muelle en Conroe · unas ${lb} lb más para cargar`, 'Sin viaje adicional.'],
+      delivery: ['Llega en nuestro camión con su pedido', lb => `Unas ${lb} lb`, 'Solo si nuestro despachador confirma que hay espacio en el camión.'],
+      truck: ['Llega en nuestro camión', lb => `Unas ${lb} lb`, 'Viaja en el camión que deja las tarimas de su mercado.'],
+    },
+    send: 'Lo que podemos enviar', store: {shelf: 'Estante', cold: 'Mantener refrigerado', frozen: 'Congelado'},
+    bestUsed: u => `Mejor usar ${u}`, estimate: 'Es nuestro cálculo: la etiqueta no tiene fecha. Revíselo al recogerlo.',
+    of: m => `de ${m} cajas`, fewer: i => `Menos cajas de ${i}`, more: i => `Más cajas de ${i}`,
+    noteQ: '¿Algo que debamos saber?', notePh: 'Una hora para recoger, una pregunta',
+    cases: c => c === 1 ? '1 caja' : `${n(c)} cajas`, about: lb => `unas ${lb} lb`,
+    nothing: 'Todavía no eligió nada. Use + para elegir cajas.',
+    acceptAll: c => `Aceptar las ${n(c)} cajas`, accept: c => `Aceptar ${c === 1 ? '1 caja' : n(c) + ' cajas'}`, notNow: 'Esta vez no',
+    thanks: 'Gracias', youTook: c => `Usted aceptó ${c === 1 ? '1 caja' : n(c) + ' cajas'}`,
+    willConfirm: 'El banco de alimentos confirmará antes de que salga del almacén.',
+    canChange: t => `Puede cambiar su respuesta hasta las ${t}.`, change: 'Cambiar mi respuesta',
+    editTitle: 'Cambie su respuesta', editHint: 'Solo puede tomar más donde todavía queda comida libre.',
+    changeTo: c => `Cambiar a ${c === 1 ? '1 caja' : n(c) + ' cajas'}`, keep: 'Dejar mi respuesta', takeNone: 'Al final, no tomar nada',
+    confirmed: 'Confirmado por el banco de alimentos', setAside: c => `${c === 1 ? '1 caja está apartada' : n(c) + ' cajas están apartadas'} para usted`,
+    callToChange: 'Para cambiarlo, llame al Coordinador de Abastecimiento Minorista.',
+    declined: 'Gracias por avisarnos', declinedMore: 'Ofreceremos esta comida a otro socio. Nada más cambia en su pedido.',
+    expired: 'Esta oferta ya cerró', expiredMore: 'Pasó la hora de respuesta, así que la comida se ofreció a otro socio.',
+    cancelled: 'Esta oferta fue retirada', cancelledMore: 'El banco de alimentos retiró esta oferta. Nada más cambia en su pedido.',
+    call: 'Llamar al coordinador', callText: '¿Preguntas? Llame al Coordinador de Abastecimiento Minorista del banco de alimentos.',
+    bad: 'Este enlace de oferta no es válido.', notSaved: 'No se pudo guardar esa respuesta. Así está la oferta ahora.',
+    pending: 'Traducción pendiente de revisión por el personal. Los nombres de los alimentos aparecen en inglés.',
+    when: w => String(w).replace(/^today/, 'hoy').replace(/^tomorrow/, 'mañana').replace(' at ', ' a las '),
+    useBy: u => ({today: 'hoy', 'by tomorrow': 'antes de mañana'}[u] || String(u).replace(/^within (\d+) days$/, 'en $1 días')),
+  },
+};
+const TRIP_PIC = {extra: 'dock-pickup', nextday: 'dock-pickup', pickup: 'dock-pickup', delivery: 'truck', truck: 'truck'};
+const STORE_PIC = {shelf: 'box-shelf', cold: 'chilled', frozen: 'frozen'};
+const FOOD = [[/sandwich/i, 'sandwich'], [/bread|bun|bagel|loaf|tortilla/i, 'bread'], [/pastr|donut|doughnut|muffin|cake|cookie|croissant|danish/i, 'pastries'],
+  [/banana/i, 'bananas'], [/apple/i, 'apples'], [/berr/i, 'berries'], [/orange/i, 'oranges'],
+  [/salad|deli|meal|entree|prepared|rotisserie/i, 'deli-meals'], [/produce|vegetable|lettuce|tomato|potato|onion|carrot|greens|fruit/i, 'produce']];
+const food = item => (FOOD.find(([re]) => re.test(item)) || [0, 'food'])[1];
+const store = l => /frozen/i.test(l.storage) ? 'frozen' : /refrig|chill|cool|cold/i.test(l.storage) ? 'cold' : 'shelf';
+
+let O = null, qty = {}, editing = false, problem = '';
+let lang = 'en';
+try { lang = localStorage.getItem('rescue-lang') === 'es' ? 'es' : 'en'; } catch (e) {}
+const t = () => T[lang];
+const most = l => editing ? l.max : l.cases;
+const perCase = l => l.cases ? l.lbs / l.cases : 0;
+const chosen = () => O.lines.reduce((a, l) => a + qty[l.pallet_id], 0);
+const pounds = pick => Math.round(O.lines.reduce((a, l) => a + pick(l) * perCase(l), 0));
+const chip = (kind, text) => `<span class="cc-storage ${kind}">${img(STORE_PIC[kind])}${esc(text)}</span>`;
+
+async function load() {
+  const r = await fetch('/api/offer/' + encodeURIComponent(token));
+  O = await r.json();
+  if (!O.error) O.lines.forEach(l => qty[l.pallet_id] = l.cases);
+  draw();
+}
+
+function trip(lb) {
+  const [head, where, need] = t().trip[O.how] || t().trip.pickup;
+  const drive = ['extra', 'nextday'].includes(O.how);  // the partner's own trip is a commitment: say so loudly
+  return `<div class="fact">${tile(TRIP_PIC[O.how] || 'dock-pickup', drive ? 'amber' : 'blue')}
+    <div><div class="big">${esc(head)}</div><div>${esc(where(n(lb)))}</div><div>${drive ? `<b>${esc(need)}</b>` : esc(need)}</div></div></div>`;
+}
+function callBlock() {
+  return O.phone
+    ? `<a class="cc-btn secondary block" href="tel:${esc(O.phone.replace(/[^0-9+]/g, ''))}">${img('phone')}${esc(t().call)}: ${esc(O.phone)}</a>`
+    : `<div class="fact">${tile('phone', '')}<div>${esc(t().callText)}</div></div>`;
+}
+function lineCard(l) {
+  const k = store(l);
+  return `<div class="cc-panel line">
+    <div class="fact">${tile(food(l.item), 'green')}
+      <div><div class="big">${esc(l.item)}</div>
+        <div class="meta">${chip(k, t().store[k])}</div></div></div>
+    <div class="date">${img('short-date')}<span>${esc(t().bestUsed(t().useBy(l.use_by)))}${l.estimated ? `. ${esc(t().estimate)}` : ''}</span></div>
+    <div class="step"><button class="cc-btn" data-d="-1" data-p="${esc(l.pallet_id)}" aria-label="${esc(t().fewer(l.item))}">−</button>
+      <output data-out="${esc(l.pallet_id)}" aria-live="polite">${qty[l.pallet_id]}</output>
+      <button class="cc-btn" data-d="1" data-p="${esc(l.pallet_id)}" aria-label="${esc(t().more(l.item))}">+</button>
+      <span>${esc(t().of(n(most(l))))}</span></div></div>`;
+}
+function closedPanel(pic, tint, title, more) {
+  return `<div class="cc-panel quiet" tabindex="-1" id="status"><div class="fact">${tile(pic, tint)}<div><h1>${esc(title)}</h1><p>${esc(more)}</p></div></div></div>${callBlock()}`;
+}
+
+function draw() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll('[data-lang]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lang === lang)));
+  const page = $('#page'), s = t();
+  $('#foot').innerHTML = `${lang === 'es' ? `<div class="pending">${esc(s.pending)}</div>` : ''}<div>Pictograms: OpenMoji (openmoji.org), CC BY-SA 4.0.</div>`;
+  if (!O || O.error) { page.textContent = s.bad; return drawBar(); }
+  const who = `<p class="for">${esc(s.forWho(O.label))}</p>`;
+  const warn = problem ? `<div class="pending" role="alert">${esc(s[problem])}</div>` : '';
+  const took = O.lines.reduce((a, l) => a + (l.accepted || 0), 0);
+  const open = O.status === 'sent' || editing;
+  if (open) {
+    page.innerHTML = `${warn}<div>${who}<h1>${esc(editing ? s.editTitle : s.title(s.when(O.when)))}</h1>${editing ? `<p>${esc(s.editHint)}</p>` : ''}</div>
+      <div class="cc-panel ${['extra', 'nextday'].includes(O.how) ? 'trip' : ''}">
+        <div class="fact">${tile('answer-by', 'yellow')}<div><div class="kicker">${esc(s.answerBy)}</div><div class="big">${esc(O.respond_by)}</div></div></div>
+        ${trip(pounds(l => l.cases))}</div>
+      <h2>${esc(s.send)}</h2>
+      <div class="lines">${O.lines.map(lineCard).join('')}</div>
+      <div><label class="q" for="note">${esc(s.noteQ)}</label><input class="note" id="note" placeholder="${esc(s.notePh)}"></div>`;
+  } else if (['accepted', 'confirmed'].includes(O.status)) {
+    const done = O.status === 'confirmed';
+    page.innerHTML = `${warn}<div class="cc-panel done" tabindex="-1" id="status">
+        <div class="fact">${tile('accepted', 'green')}<div><h1>${esc(done ? s.confirmed : s.thanks)}</h1>
+          <p class="big">${esc(done ? s.setAside(took) : s.youTook(took))} · ${esc(s.about(n(pounds(l => l.accepted || 0))))}</p></div></div>
+        <ul class="taken" style="margin-top:14px">${O.lines.filter(l => l.accepted).map(l => `<li><b>${n(l.accepted)}</b> ${esc(l.item)} ${chip(store(l), s.store[store(l)])}</li>`).join('')}</ul>
+        <p style="margin-top:12px">${esc(done ? s.callToChange : s.willConfirm)}</p></div>
+      <div class="cc-panel ${['extra', 'nextday'].includes(O.how) ? 'trip' : ''}">${trip(pounds(l => l.accepted || 0))}</div>
+      ${O.can_change ? `<p>${esc(s.canChange(O.respond_by))}</p><button class="cc-btn secondary block" data-go="edit">${img('message')}${esc(s.change)}</button>` : ''}
+      ${!done && !O.can_change ? `<p>${esc(s.callToChange)}</p>` : ''}
+      ${callBlock()}`;
+  } else {
+    const [pic, tint, title, more] = {declined: ['message', '', s.declined, s.declinedMore], expired: ['answer-by', 'yellow', s.expired, s.expiredMore]}[O.status]
+      || ['home', '', s.cancelled, s.cancelledMore];
+    page.innerHTML = `${warn}${who}${closedPanel(pic, tint, title, more)}`;
+  }
+  drawBar();
+}
+
+// The sticky bar: a live summary of the selection and one primary button that follows it.
+function drawBar() {
+  const bar = $('#bar'), s = t();
+  if (!O || O.error || !(O.status === 'sent' || editing)) { bar.hidden = true; bar.className = ''; bar.innerHTML = ''; return; }
+  const c = chosen(), all = O.lines.reduce((a, l) => a + l.cases, 0), by = {shelf: 0, cold: 0, frozen: 0};
+  O.lines.forEach(l => by[store(l)] += qty[l.pallet_id]);
+  const same = editing && O.lines.every(l => qty[l.pallet_id] === (l.accepted || 0));
+  const primary = !c || same ? '' : `<button class="cc-btn primary block" data-go="send">${img('accepted')}${esc(editing ? s.changeTo(c) : c === all ? s.acceptAll(c) : s.accept(c))}</button>`;
+  bar.hidden = false; bar.className = 'cc-actionbar';
+  bar.innerHTML = `<div class="bar-in" style="display:grid;gap:10px">
+    <div class="sum" aria-live="polite">${c ? `<b>${esc(s.cases(c))} · ${esc(s.about(n(pounds(l => qty[l.pallet_id]))))}</b>
+      ${Object.keys(by).filter(k => by[k]).map(k => chip(k, `${s.store[k]}: ${n(by[k])}`)).join('')}` : `<b>${esc(s.nothing)}</b>`}</div>
+    ${primary}
+    ${editing ? `<div class="pair"><button class="cc-btn secondary" data-go="keep">${esc(s.keep)}</button><button class="cc-btn" data-go="none">${esc(s.takeNone)}</button></div>`
+      : `<button class="cc-btn secondary block" data-go="none">${esc(s.notNow)}</button>`}</div>`;
+}
+
+async function answer(lines) {
+  const r = await fetch(`/api/offer/${encodeURIComponent(token)}/respond`, {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({lines, note: $('#note') ? $('#note').value : ''})});
+  const back = await r.json();
+  if (back.error) { O = back; } else { problem = back.ok === false ? 'notSaved' : ''; O = back; }
+  editing = false;
+  draw();
+  const st = $('#status');
+  if (st) st.focus(); else scrollTo(0, 0);   // the confirmation stays on screen: no toast
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-d],[data-go],[data-lang]');
+  if (!b) return;
+  if (b.dataset.lang) {
+    lang = b.dataset.lang;
+    try { localStorage.setItem('rescue-lang', lang); } catch (err) {}
+    const keep = $('#note') ? $('#note').value : '';
+    draw();
+    if ($('#note')) $('#note').value = keep;
+  } else if (b.dataset.d) {
+    const p = b.dataset.p, l = O.lines.find(x => x.pallet_id === p);
+    qty[p] = Math.max(0, Math.min(most(l), qty[p] + Number(b.dataset.d)));
+    document.querySelector(`[data-out="${CSS.escape(p)}"]`).textContent = qty[p];
+    drawBar();
+  } else if (b.dataset.go === 'edit') {
+    editing = true; problem = '';
+    O.lines.forEach(l => qty[l.pallet_id] = Math.min(l.max, l.accepted || 0));
+    draw(); scrollTo(0, 0);
+  } else if (b.dataset.go === 'keep') {
+    editing = false; draw(); scrollTo(0, 0);
+  } else {
+    b.disabled = true;
+    answer(O.lines.map(l => ({pallet_id: l.pallet_id, cases: b.dataset.go === 'none' ? 0 : qty[l.pallet_id]})));
+  }
+});
+load();
+</script>
+</body>
+</html>

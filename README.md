@@ -6,6 +6,28 @@ A one-day build for the Montgomery County Food Bank. Teams pick one of four prob
 
 This page is the home base for the day. Everything you need is linked from here.
 
+## Team workspace
+
+**Our build: [Same-Day Rescue](rescue/README.md).** A web app for the Retail Sourcing Coordinator. It ranks the pallets that have to move in the next two days, proposes partners who can hand the food out in time, and runs the offers: a partner answers on one page, and the plan redoes itself when someone says no. Run `python3 rescue/app.py`, then open <http://localhost:8765>. An earlier idea, long-term [store and partner pairing](retail-pairing/README.md), is kept as a side exploration. The notes below are from earlier in the day.
+
+Our first choice to explore is **1, near-date food**. The proposed user is the Retail Sourcing Coordinator. On the morning pallet list, which food has uncommitted cases, and which partner has suitable storage and a distribution coming up? Staff confirm the date, availability and destination before making an offer. Ask the coordinator to walk through the last pallet they struggled to place. Which dates could they see, and would finding a recipient earlier have changed the outcome? [Builder pack](https://claude.ai/artifact/Mf748SfWgM36TQgaUY8AxN#p1)
+
+**Transportation for problem 1.** The team reports that trucks leave full and rarely change routes. For food at the warehouse, ask before loading whether dispatch can include it. After a delivery frees space, a truck can go directly to a donor and deliver that new food to a partner without returning to the warehouse. Keep the donor's offer separate from warehouse stock.
+
+For a dispatch walkthrough, try **P-071 → S-11 → P-063**. The December 11 [delivery sheet](data/p3_delivery_sheets.csv) gives Driver A a 9–11 a.m. delivery window at P-071. Driver E has the afternoon pickup at S-11 with the note “added: extra bread.” [P-063](data/shared_partners.csv) normally picks up at the dock, is marked “call first” and [distributes at 4 p.m.](data/shared_distribution_calendar.csv) All three sites share ZIP 77365. The [previous week's pickup log](data/p1_store_pickups_week.csv) gives the store ZIP. It cannot tell us how much bread was available on December 11.
+
+This is a proposed trip. The sheet gives neither truck IDs nor stop order. Ask dispatch what they can see in Samsara after the drop and how they check remaining commitments and free space. Who can reassign the pickup and tell Driver E? Sourcing still needs the donor's ready time and quantity, the pantry's agreement to receive a delivery and its latest receiving time. Ask staff how they approve, weigh and record food that skips the dock.
+
+**3, partner ordering** is the other food operations candidate. A staff-reviewed notice could tell a pantry what the warehouse cut from its order before the truck arrives. Ask Programs when staff can export those changes and whether partners still have time to adjust. [Partner ordering](problems/3-partner-ordering.md)
+
+**4A, monthly reporting**, is an operations option if Programs identifies report reconciliation as its larger bottleneck. It has fixed deadlines and seeded errors for evaluation. **2, donor outreach**, becomes more attractive if Development can identify gifts its existing reminders routinely fail to recover, such as lapsed recurring donations. [Monthly reporting](problems/4-sensitive-records.md) · [Donor outreach](problems/2-donors-to-call.md)
+
+Run this from the repository root with Python 3 to compare the two food operations samples. It counts pallets with zero to two estimated days left, orders with a recorded reduction, removal or shortage, and drivers listed for both deliveries and store pickups on the same day. All records are synthetic. [Column definitions](data/README.md)
+
+```sh
+python3 scripts/inspect_operations.py
+```
+
 ## Start here
 
 1. **Before Saturday:** [get set up](setup/README.md). It takes 10 to 20 minutes and saves you the first hour of the day.

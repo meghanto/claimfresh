@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "same-day-rescue",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["rescue/app.py"],
+      "port": 8765
+    },
+    {
+      "name": "same-day-rescue-check",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["rescue/app.py", "--port", "8766", "--state", "/tmp/same-day-rescue-check.json"],
+      "port": 8766
+    }
+  ]
+}

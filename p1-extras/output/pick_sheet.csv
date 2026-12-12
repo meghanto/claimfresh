@@ -1,0 +1,59 @@
+location,pallet_id,item,storage,days_left,cases,lbs,partner_id,goes,when
+DOCK,PID487733,SANDWICHES/SALADS RTE,Refrigerated,2,24,346,P-008,nextday,tomorrow at 10:00 AM
+DOCK,PID487733,SANDWICHES/SALADS RTE,Refrigerated,2,4,58,P-040,pickup,today at 1:00 PM
+DOCK,PID487733,SANDWICHES/SALADS RTE,Refrigerated,2,4,58,P-060,pickup,today at 5:30 PM
+C-01-1,PID487148,MIXED PRODUCE BOX,Refrigerated,-2,34,992,HOLD,staff food-safety check,
+C-03-3,PID487688,DELI MEALS ASST,Refrigerated,2,12,252,P-007,pickup,tomorrow at 4:00 PM
+C-03-3,PID487688,DELI MEALS ASST,Refrigerated,2,16,337,P-008,nextday,tomorrow at 10:00 AM
+C-03-3,PID487688,DELI MEALS ASST,Refrigerated,2,8,168,P-024,pickup,tomorrow at 5:30 PM
+C-03-4,PID487481,MILK 1/2 GAL,Refrigerated,1,6,225,P-007,pickup,tomorrow at 4:00 PM
+C-03-4,PID487481,MILK 1/2 GAL,Refrigerated,1,1,38,P-008,nextday,tomorrow at 10:00 AM
+C-03-4,PID487481,MILK 1/2 GAL,Refrigerated,1,11,412,P-024,pickup,tomorrow at 5:30 PM
+C-03-4,PID487481,MILK 1/2 GAL,Refrigerated,1,4,150,P-032,pickup,tomorrow at 5:30 PM
+C-03-4,PID487481,MILK 1/2 GAL,Refrigerated,1,2,75,P-040,pickup,today at 1:00 PM
+C-03-4,PID487481,MILK 1/2 GAL,Refrigerated,1,3,112,P-060,pickup,today at 5:30 PM
+C-04-3,PID487706,DELI MEALS ASST,Refrigerated,0,4,78,P-040,pickup,today at 1:00 PM
+C-04-3,PID487706,DELI MEALS ASST,Refrigerated,0,6,117,P-060,pickup,today at 5:30 PM
+C-06-2,PID487185,MIXED PRODUCE BOX,Refrigerated,0,2,63,P-040,pickup,today at 1:00 PM
+C-06-2,PID487185,MIXED PRODUCE BOX,Refrigerated,0,4,125,P-060,pickup,today at 5:30 PM
+C-08-3,PID487686,DELI MEALS ASST,Refrigerated,2,1,19,P-032,pickup,tomorrow at 5:30 PM
+C-09-4,PID487141,MIXED PRODUCE BOX,Refrigerated,1,9,249,P-007,pickup,tomorrow at 4:00 PM
+C-09-4,PID487141,MIXED PRODUCE BOX,Refrigerated,1,10,277,P-009,pickup,tomorrow at 10:00 AM
+C-09-4,PID487141,MIXED PRODUCE BOX,Refrigerated,1,2,55,P-032,pickup,tomorrow at 5:30 PM
+C-11-4,PID487585,TEFAP CHEESE LOAF 2#,Refrigerated,-11,44,525,HOLD,staff food-safety check,
+C-14-4,PID487162,MIXED PRODUCE BOX,Refrigerated,1,5,145,P-009,pickup,tomorrow at 10:00 AM
+C-14-4,PID487162,MIXED PRODUCE BOX,Refrigerated,1,14,406,P-024,pickup,tomorrow at 5:30 PM
+C-14-4,PID487162,MIXED PRODUCE BOX,Refrigerated,1,4,116,P-032,pickup,tomorrow at 5:30 PM
+C-14-4,PID487375,CABBAGE,Refrigerated,-3,27,1421,HOLD,staff food-safety check,
+C-17-1,PID487176,MIXED PRODUCE BOX,Refrigerated,1,11,340,P-008,nextday,tomorrow at 10:00 AM
+C-17-1,PID487176,MIXED PRODUCE BOX,Refrigerated,1,3,93,P-032,pickup,tomorrow at 5:30 PM
+C-18-3,PID487164,MIXED PRODUCE BOX,Refrigerated,-2,38,1075,HOLD,staff food-safety check,
+C-18-3,PID487395,BERRIES ASST CLAMSHELL,Refrigerated,1,12,124,P-007,pickup,tomorrow at 4:00 PM
+C-18-3,PID487395,BERRIES ASST CLAMSHELL,Refrigerated,1,39,403,P-024,pickup,tomorrow at 5:30 PM
+C-18-3,PID487395,BERRIES ASST CLAMSHELL,Refrigerated,1,2,21,P-040,pickup,today at 1:00 PM
+C-20-1,PID487394,BERRIES ASST CLAMSHELL,Refrigerated,2,11,112,P-008,nextday,tomorrow at 10:00 AM
+C-20-1,PID487394,BERRIES ASST CLAMSHELL,Refrigerated,2,1,10,P-009,pickup,tomorrow at 10:00 AM
+C-20-1,PID487394,BERRIES ASST CLAMSHELL,Refrigerated,2,1,10,P-024,pickup,tomorrow at 5:30 PM
+D-01-2,PID487623,BREAD ASST,Dry,1,20,495,P-009,pickup,tomorrow at 10:00 AM
+D-01-2,PID487623,BREAD ASST,Dry,1,12,297,P-032,pickup,tomorrow at 5:30 PM
+D-01-2,PID487623,BREAD ASST,Dry,1,3,74,P-042,pickup,today at 1:00 PM
+D-01-2,PID487623,BREAD ASST,Dry,1,5,124,P-062,pickup,today at 5:30 PM
+D-02-3,PID488438,DRY ASST RETAIL,Dry,-17,21,613,HOLD,staff food-safety check,
+D-08-4,PID487632,BREAD ASST,Dry,2,15,379,P-033,delivery,tomorrow at 10:00 AM
+D-08-4,PID487632,BREAD ASST,Dry,2,12,304,P-062,pickup,today at 5:30 PM
+D-10-4,PID487405,SWEET POTATOES,Dry,-22,15,619,HOLD,staff food-safety check,
+D-13-1,PID487307,BANANAS,Dry,2,8,325,P-033,delivery,tomorrow at 10:00 AM
+D-13-1,PID487307,BANANAS,Dry,2,13,527,P-062,pickup,today at 5:30 PM
+D-14-2,PID488411,DRY ASST RETAIL,Dry,-4,22,695,HOLD,staff food-safety check,
+D-15-1,PID487659,PASTRY/SWEETS ASST,Dry,2,8,166,P-033,delivery,tomorrow at 10:00 AM
+D-15-1,PID487659,PASTRY/SWEETS ASST,Dry,2,10,208,P-062,pickup,today at 5:30 PM
+D-15-1,PID487659,PASTRY/SWEETS ASST,Dry,2,14,291,P-092,truck,today at 5:00 PM
+D-17-1,PID487315,BANANAS,Dry,-4,13,540,HOLD,staff food-safety check,
+D-23-4,PID487637,PASTRY/SWEETS ASST,Dry,1,28,580,P-009,pickup,tomorrow at 10:00 AM
+D-23-4,PID487637,PASTRY/SWEETS ASST,Dry,1,4,83,P-042,pickup,today at 1:00 PM
+D-24-4,PID487640,PASTRY/SWEETS ASST,Dry,2,15,315,P-092,truck,today at 5:00 PM
+F-05-2,PID487937,FROZEN MEALS ASST,Frozen,-3,54,1386,HOLD,staff food-safety check,
+F-10-2,PID487946,FROZEN MEALS ASST,Frozen,-2,42,967,HOLD,staff food-safety check,
+F-13-2,PID487927,FROZEN MEALS ASST,Frozen,-5,13,334,HOLD,staff food-safety check,
+F-17-2,PID487777,PROTEIN ASST FRZ,Frozen,-20,38,1549,HOLD,staff food-safety check,
+F-21-3,PID487928,FROZEN MEALS ASST,Frozen,-10,50,1241,HOLD,staff food-safety check,

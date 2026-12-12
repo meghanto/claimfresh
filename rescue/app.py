@@ -1,0 +1,682 @@
+#!/usr/bin/env python3
+"""Same-Day Rescue: a small web app for placing short-life food.
+
+    python3 rescue/app.py            then open http://localhost:8765
+
+Reads the food bank's exports from data/. Keeps its own notes (offers, replies,
+incoming food) in rescue/state.json. It never writes to Primarius or any other
+food bank system, and it sends nothing: staff copy each message and send it
+themselves.
+"""
+import argparse
+import json
+import os
+import secrets
+import statistics
+import threading
+from collections import defaultdict
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import claude_help
+import engine
+
+HERE = Path(__file__).resolve().parent
+DESIGN = HERE.parent / "design"  # Civic Console: one stylesheet and the OpenMoji pictograms
+DESIGN_KINDS = {".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
+# The coordinator's office line, shown on the partner page as a call button. Blank until staff set it:
+#   RESCUE_COORDINATOR_PHONE="..." python3 rescue/app.py
+PHONE = os.environ.get("RESCUE_COORDINATOR_PHONE", "").strip()
+
+
+def clock_minutes(text):
+    """'7:45 AM' -> 465. None when the text is not a time."""
+    try:
+        hm, half = str(text).split()
+        h, m = (int(x) for x in hm.split(":"))
+        return (h % 12 + (12 if half.upper() == "PM" else 0)) * 60 + m
+    except ValueError:
+        return None
+STATIC = HERE / "static"
+LOCK = threading.RLock()
+
+
+class App:
+    FILES = ("p1_inventory_on_hand.csv", "shared_partners.csv", "shared_distribution_calendar.csv",
+             "p3_orders.csv", "p3_delivery_sheets.csv", "p1_store_pickups_week.csv")
+
+    def __init__(self, data_dir, state_path, today=None):
+        self.data_dir, self.state_path, self.today = Path(data_dir), Path(state_path), today
+        self.state = {"seq": 0, "version": 0, "offers": [], "incoming": [], "log": [], "dates": {}, "manual": [],
+                      "rolled": {}, "orders": [], "settings": dict(engine.DEFAULTS)}
+        if self.state_path.exists():
+            try:
+                self.state.update(json.loads(self.state_path.read_text()))
+            except (json.JSONDecodeError, OSError):
+                pass
+        self.state["settings"] = {**engine.DEFAULTS, **{k: v for k, v in self.state["settings"].items()
+                                                         if k in self.ON_THE_PAGE}}
+        self._cache = (None, None)
+        self.load_exports()
+
+    def stamps(self):
+        return {n: (self.data_dir / n).stat().st_mtime for n in self.FILES if (self.data_dir / n).exists()}
+
+    def load_exports(self):
+        """Read the exports. Called at the start and again whenever a file in data/ changes."""
+        self.world = engine.load(self.data_dir, self.today)
+        retail = [p for p in self.world["pallets"] if p["source"] == "Retail rescue" and p["lb_case"] > 0]
+        by_cat = defaultdict(list)
+        for p in retail or self.world["pallets"]:
+            by_cat[(p["category"], p["storage"])].append(p["lb_case"])
+        self.world["case_lb"] = {k: round(statistics.median(v), 1) for k, v in by_cat.items()}
+        # What the retail trucks due today usually bring: the same stores, same weekday, last week.
+        life = defaultdict(list)
+        for p in retail:
+            if p["days_left"] is not None and p[engine.SYSTEM_DATE]:
+                life[(p["category"], p["storage"])].append(
+                    p["days_left"] + (self.world["today"] - engine.date.fromisoformat(p[engine.SYSTEM_DATE])).days)
+        self.retail_life = {k: max(0, round(statistics.median(v))) for k, v in life.items()}
+        self.trucks = self.expected_trucks()
+        self.base_trips = {pid: list(ts) for pid, ts in self.world["trips"].items()}
+        self.seen = self.stamps()
+        self.compose_trips()
+
+    def compose_trips(self):
+        """Trips from the export, plus orders staff recorded since."""
+        trips = defaultdict(list, {pid: list(ts) for pid, ts in self.base_trips.items()})
+        for o in self.state["orders"]:
+            trips[o["partner_id"]].append({"day": engine.date.fromisoformat(o["day"]), "order_no": o["id"],
+                                           "kind": o["kind"], "time": o["time"], "status": "Entered",
+                                           "window": "", "driver": ""})
+        self.world["trips"] = trips
+        self._cache = (None, None)
+
+    def keep_up(self):
+        """Keep planning: pick up a changed export, and follow the clock if asked."""
+        if self.stamps() != self.seen:
+            before_orders = {t["order_no"] for ts in self.base_trips.values() for t in ts}
+            before_pallets = {p["id"] for p in self.world["pallets"]}
+            self.load_exports()
+            orders = len({t["order_no"] for ts in self.base_trips.values() for t in ts} - before_orders)
+            pallets = len({p["id"] for p in self.world["pallets"]} - before_pallets)
+            self.log(f"A new export was loaded: {orders} new orders and {pallets} new pallets. The plan was redone.")
+            self.save()
+        if self.state["settings"].get("follow_clock"):
+            now = datetime.now().strftime("%H:%M")
+            if now != self.state["settings"]["plan_time"]:
+                self.state["settings"]["plan_time"] = now
+                self.save()
+
+    def no_home(self):
+        return sum(u["cases"] for u in self.plan()["unplaced"].values())
+
+    def add_order(self, partner_id, kind, day_offset, time):
+        if partner_id not in self.world["partners"] or engine.minutes(str(time)) is None:
+            return None
+        before = self.no_home()
+        day = self.world["today"] + engine.timedelta(days=max(0, min(7, int(engine.num(day_offset)))))
+        order = {"id": self.next_id("NEW"), "partner_id": partner_id, "day": day.isoformat(),
+                 "kind": "delivery" if kind == "delivery" else "pickup", "time": str(time)[:5]}
+        self.state["orders"].append(order)
+        self.compose_trips()
+        self.state["version"] += 1
+        gained = before - self.no_home()
+        self.log(f"A new order came in: {partner_id}, {order['kind']} {engine.nice_date(day, self.world['today'])} "
+                 f"at {engine.clock(order['time'])}. The plan was redone"
+                 + (f" and {gained} more cases have a home." if gained > 0 else "; no more cases found a home."),
+                 partner_id)
+        self.save()
+        return order
+
+    ON_THE_PAGE = ("plan_time", "lb_max_per_household", "lb_per_item", "horizon", "same_day_extra_trips",
+                   "next_day_pickups", "follow_clock")
+    SHELF = {"Bakery": ("Bakery", "Dry"), "Produce": ("Produce", "Refrigerated"), "Dairy": ("Dairy", "Refrigerated"),
+             "Deli / prepared": ("Deli / prepared", "Refrigerated"), "Meat / protein": ("Meat / protein", "Frozen")}
+
+    def expected_trucks(self):
+        """Today's store-pickup trucks from the delivery sheet, with what the same
+        stores gave on the same weekday in the pickup log."""
+        log_path = self.data_dir / "p1_store_pickups_week.csv"
+        log = engine.read_csv(log_path) if log_path.exists() else []
+        weekday = engine.DAY[self.world["today"].weekday()]
+        by_driver = defaultdict(list)
+        for stop in self.world["store_stops"]:
+            by_driver[stop["driver"]].append(stop)
+        trucks = []
+        for driver, stops in sorted(by_driver.items()):
+            going = {s["store"] for s in stops if not s["note"].lower().startswith("skipped")}
+            lbs = defaultdict(float)
+            for r in log:
+                if r["store_id"] in going and r["weekday"][:3] == weekday and r["category_as_entered"] in self.SHELF:
+                    lbs[r["category_as_entered"]] += engine.num(r["pounds"])
+            load = []
+            for cat, pounds in sorted(lbs.items(), key=lambda kv: -kv[1]):
+                key = self.SHELF[cat]
+                case_lb = self.world["case_lb"].get(key, 20)
+                # The cutoff is hard: food entered today never outlasts its category's shelf life.
+                guess = self.retail_life.get(key, self.world["shelf_life"].get(key, 2))
+                load.append({"category": key[0], "storage": key[1], "lbs": round(pounds),
+                             "cases": max(1, round(pounds / case_lb)), "lbs_per_case": case_lb,
+                             "days_left": min(guess, self.world["shelf_life"].get(key, guess))})
+                load[-1]["decide_now"] = load[-1]["days_left"] <= 5
+            trucks.append({"driver": driver, "when": stops[0]["when"] or "today", "stores": len(going),
+                           "skipped": len(stops) - len(going),
+                           "extra_bread": sum("extra bread" in s["note"] for s in stops), "load": load})
+        return trucks
+
+    def orders_ahead(self):
+        """Orders that give a trip inside the window the plan looks at."""
+        today, ahead = self.world["today"], self.state["settings"]["look_ahead"]
+        ts = [t for v in self.world["trips"].values() for t in v if 0 <= (t["day"] - today).days <= ahead]
+        return {"all": len(ts), "pickups": sum(t["kind"] == "pickup" for t in ts),
+                "deliveries": sum(t["kind"] == "delivery" for t in ts),
+                "open": sum(t["status"] in ("Entered", "Reviewed") for t in ts)}
+
+    def roll_in(self, driver):
+        truck = next((t for t in self.trucks if t["driver"] == driver), None)
+        if truck is None or driver in self.state["rolled"]:
+            return False
+        now = self.state["settings"]["plan_time"]
+        self.state["rolled"][driver] = now
+        for item in truck["load"]:
+            if not item["decide_now"]:
+                continue  # long enough life for the normal ordering portal
+            self.add_incoming({"item": f"{item['category'].split(' /')[0].upper()} OFF {driver.upper()}'S TRUCK",
+                               "category": item["category"], "storage": item["storage"], "cases": item["cases"],
+                               "lbs_per_case": item["lbs_per_case"], "days_left": item["days_left"],
+                               "arrives": now, "from_store": f"{truck['stores']} stores"}, quiet=True)
+        self.log(f"{driver}'s truck rolled in at {engine.clock(now)} with food from {truck['stores']} stores. "
+                 "It joined the plan.")
+        self.save()
+        return True
+
+    # ---------------------------------------------------------------- state
+
+    def save(self):
+        self.state["version"] += 1
+        self.state_path.write_text(json.dumps(self.state, indent=1))
+
+    def log(self, text, partner_id=""):
+        self.state["log"].append({"at": datetime.now().strftime("%H:%M"), "text": text, "partner_id": partner_id})
+
+    def next_id(self, prefix):
+        self.state["seq"] += 1
+        return f"{prefix}-{self.state['seq']:03d}"
+
+    def held_and_blocked(self):
+        held, blocked, asked = [], set(), set()
+        for o in self.state["offers"]:
+            took_all = (o["status"] in ("accepted", "confirmed")
+                        and all(ln["accepted"] == ln["cases"] for ln in o["lines"]))
+            if o["status"] != "cancelled" and not took_all:
+                # Waiting, declined, silent, or took less than offered: not asked again today.
+                # A partner who took everything can be offered food that arrives later.
+                asked.add(o["partner_id"])
+            for ln in o["lines"]:
+                pair = (ln["pallet_id"], o["partner_id"])
+                if o["status"] == "sent":
+                    held.append({"pallet_id": ln["pallet_id"], "partner_id": o["partner_id"], "cases": ln["cases"]})
+                elif o["status"] in ("accepted", "confirmed"):
+                    if ln["accepted"]:
+                        held.append({"pallet_id": ln["pallet_id"], "partner_id": o["partner_id"],
+                                     "cases": ln["accepted"]})
+                    if ln["accepted"] < ln["cases"]:
+                        blocked.add(pair)
+                elif o["status"] in ("declined", "expired"):
+                    blocked.add(pair)
+        for m in self.state["manual"]:  # food staff placed themselves, by phone or another way
+            held.append({"pallet_id": m["pallet_id"], "partner_id": "", "cases": m["cases"]})
+        return held, blocked, asked
+
+    def plan(self):
+        if self._cache[0] != self.state["version"]:
+            held, blocked, asked = self.held_and_blocked()
+            self._cache = (self.state["version"], engine.plan(
+                self.world, self.state["settings"], self.state["incoming"], held, blocked, asked,
+                self.state["dates"]))
+        return self._cache[1]
+
+    # ---------------------------------------------------------------- what the page shows
+
+    def use_by(self, p):
+        d = p["days_left"]
+        word = "today" if d <= 0 else "by tomorrow" if d == 1 else f"within {d} days"
+        return word, {"label": "date on the label", "checked by staff today": "checked by staff today",
+                      engine.RULE_BASIS: "cutoff: date in the system plus category shelf life"}.get(
+            p["basis"], "our estimate: no date on the label")
+
+    @staticmethod
+    def basis_kind(p):
+        return {"label": "label", "checked by staff today": "staff"}.get(p["basis"], "estimate")
+
+    def pallet_json(self, p):
+        word, basis = self.use_by(p)
+        notes = []
+        if self.basis_kind(p) == "estimate":
+            notes.append("No date on the label: look at the pallet, and bring the date in here if it is going sooner")
+        if p["incoming"]:
+            notes.append("Reported by staff. Not in Primarius yet")
+        if p["posted"]:
+            notes.append("On the ordering portal: check Primarius before promising it")
+        if p["sorted_on"]:
+            notes.append(f"Sorted box: the donation date on record ({p['donated']}) is older than the food")
+        if p["location"] == "DOCK":
+            notes.append("Still on the dock")
+        return {"id": p["id"], "item": p["item"], "category": p["category"], "storage": p["storage"],
+                "source": p["source"], "days_left": p["days_left"], "use_by": word, "basis": basis,
+                "on_hand": p["on_hand"], "promised": p["promised"], "free": p["free"],
+                "lbs": round(p["free"] * p["lb_case"]), "location": p["location"], "notes": notes,
+                "incoming": p["incoming"], "basis_kind": self.basis_kind(p), "guideline": engine.guideline(p)}
+
+    def view(self):
+        self.keep_up()
+        pl = self.plan()
+        by_id = {p["id"]: p for p in pl["move"]}
+        going = defaultdict(list)
+        for o in pl["offers"]:
+            for ln in o["lines"]:
+                going[ln["pallet_id"]].append({"partner_id": o["partner_id"], "cases": ln["cases"], "state": "proposed"})
+        for o in self.state["offers"]:
+            for ln in o["lines"]:
+                if o["status"] == "sent":
+                    going[ln["pallet_id"]].append({"partner_id": o["partner_id"], "cases": ln["cases"], "state": "offered"})
+                elif o["status"] in ("accepted", "confirmed") and ln["accepted"]:
+                    going[ln["pallet_id"]].append({"partner_id": o["partner_id"], "cases": ln["accepted"],
+                                                   "state": o["status"]})
+        for m in self.state["manual"]:
+            going[m["pallet_id"]].append({"partner_id": m["how"], "cases": m["cases"], "state": "manual"})
+        pallets = []
+        for p in pl["move"]:
+            j = self.pallet_json(p)
+            j["going"] = going[p["id"]]
+            j["unplaced"] = pl["unplaced"].get(p["id"])
+            pallets.append(j)
+        offers = []
+        for o in pl["offers"]:
+            lines = [{**ln, "item": by_id[ln["pallet_id"]]["item"], "storage": by_id[ln["pallet_id"]]["storage"],
+                      "use_by": self.use_by(by_id[ln["pallet_id"]])[0],
+                      "estimated": self.basis_kind(by_id[ln["pallet_id"]]) == "estimate"} for ln in o["lines"]]
+            offers.append({**o, "lines": lines})
+
+        lbs = {"proposed": 0, "offered": 0, "accepted": 0, "manual": 0, "none": 0}
+        cases = dict(lbs)
+        for p in pl["move"]:
+            for g in going[p["id"]]:
+                key = "accepted" if g["state"] in ("accepted", "confirmed") else g["state"]
+                lbs[key] += g["cases"] * p["lb_case"]
+                cases[key] += g["cases"]
+            if p["id"] in pl["unplaced"]:
+                lbs["none"] += pl["unplaced"][p["id"]]["lbs"]
+                cases["none"] += pl["unplaced"][p["id"]]["cases"]
+
+        trip_lbs = {"planned": 0, "new": 0}
+        for o in offers:
+            for ln in o["lines"]:
+                trip_lbs["planned" if ln["via"] in engine.PLANNED else "new"] += ln["lbs"]
+        everything = {p["id"]: p for p in self.world["pallets"] + self.state["incoming"]}
+        date_changes = [{"id": k, "item": everything[k]["item"],
+                         "now": "past its date" if v < 0 else "longer than 2 days" if v > 2 else
+                                ["today only", "good through tomorrow", "good for 2 days"][v]}
+                        for k, v in self.state["dates"].items() if k in everything]
+
+        history = defaultdict(lambda: {"offers": 0, "accepted_cases": 0, "offered_cases": 0, "declined": 0,
+                                       "no_reply": 0, "waiting": 0})
+        for o in self.state["offers"]:
+            h = history[o["partner_id"]]
+            h["offers"] += 1
+            h["offered_cases"] += sum(ln["cases"] for ln in o["lines"])
+            h["accepted_cases"] += sum(ln["accepted"] or 0 for ln in o["lines"])
+            h["declined"] += o["status"] == "declined"
+            h["no_reply"] += o["status"] == "expired"
+            h["waiting"] += o["status"] == "sent"
+        learned = []
+        for pid, h in sorted(history.items()):
+            p = self.world["partners"][pid]
+            learned.append({"partner_id": pid, "type": p["type"], "town": p["town"],
+                            "on_file": p["same_day"], **h})
+
+        sheet = []
+        for o in self.state["offers"]:
+            if o["status"] in ("accepted", "confirmed"):
+                for ln in o["lines"]:
+                    if ln["accepted"]:
+                        p = by_id.get(ln["pallet_id"]) or next(
+                            (x for x in self.world["pallets"] + self.state["incoming"] if x["id"] == ln["pallet_id"]), {})
+                        sheet.append({"partner_id": o["partner_id"], "label": o["label"], "how": o["trip_text"],
+                                      "pallet_id": ln["pallet_id"], "location": p.get("location", ""),
+                                      "item": ln["item"], "storage": ln["storage"], "cases": ln["accepted"],
+                                      "checked": o["status"] == "confirmed", "note": o.get("reply_note", "")})
+        sheet.sort(key=lambda r: (r["partner_id"], r["location"]))
+
+        today = self.world["today"]
+        return {
+            "version": self.state["version"],
+            "today": f"{engine.DAY[today.weekday()]}, {today:%b} {today.day}",
+            "plan_time": engine.clock(self.state["settings"]["plan_time"]),
+            "trucks_start": engine.clock(self.state["settings"]["trucks_start"]),
+            "settings": self.state["settings"], "claude": claude_help.status(),
+            "numbers": {"pallets": len(pl["move"]), "cases": sum(p["free"] for p in pl["move"]),
+                        "lbs": round(sum(p["free"] * p["lb_case"] for p in pl["move"])),
+                        "past": len(pl["past"]), "partners_in_window": len(pl["view"]),
+                        "lbs_by": {k: round(v) for k, v in lbs.items()}, "cases_by": cases,
+                        "trip_lbs": trip_lbs},
+            "date_changes": date_changes,
+            "compare": pl["compare"], "pallets": pallets,
+            "past": [self.pallet_json(p) for p in pl["past"]],
+            "proposed": offers, "offers": list(reversed(self.state["offers"])),
+            "incoming": [self.pallet_json(p) for p in self.state["incoming"]],
+            "learned": learned, "sheet": sheet, "log": list(reversed(self.state["log"]))[:40],
+            "spoiled_signs": list(engine.SPOILED_SIGNS),
+            "orders_ahead": self.orders_ahead(), "new_orders": list(reversed(self.state["orders"])),
+            "partner_ids": sorted(self.world["partners"]),
+            "days": [{"offset": i, "label": engine.nice_date(today + engine.timedelta(days=i), today)}
+                     for i in range(self.state["settings"]["look_ahead"] + 1)],
+            "trucks": [{**t, "rolled_in": engine.clock(self.state["rolled"][t["driver"]])
+                        if t["driver"] in self.state["rolled"] else ""} for t in self.trucks],
+            "categories": [{"category": c, "storage": s, "case_lb": self.world["case_lb"].get((c, s), 20),
+                            "days": self.world["shelf_life"].get((c, s), 3)} for c, s in self.world["categories"]],
+        }
+
+    # ---------------------------------------------------------------- actions
+
+    def message(self, offer, base_url):
+        when = offer["when"]
+        lines = "\n".join(
+            f"- {ln['cases']} case{'s' if ln['cases'] != 1 else ''} of {ln['item']} ({ln['storage'].lower()}), "
+            f"about {ln['lbs']:,} lb, "
+            f"best used {ln['use_by']}"
+            + (" by our estimate, so please check it when you collect" if ln.get("estimated") else "")
+            + (f". It reaches our dock around {ln['arrives']}" if ln.get("arrives") else "")
+            for ln in offer["lines"])
+        how = {
+            "pickup": "We can add it to the order you are already collecting at our dock.",
+            "delivery": "If our dispatcher confirms room, it would come on the truck already bringing your order.",
+            "truck": "It would come on the truck that drops your market pallets.",
+            "nextday": "It would need to be collected at our dock in Conroe on a morning before your distribution.",
+            "extra": "It would need an extra trip to our dock in Conroe today.",
+        }[offer["trip_kind"]]
+        return (
+            f"Hello,\n\nWe have short-life food available for your distribution {when}:\n\n{lines}\n\n{how}\n\n"
+            f"Please answer by {offer['respond_by']} at this link. You can take all of it, a smaller amount, "
+            f"or decline:\n{base_url}/partner?t={offer['token']}\n\n"
+            "Thank you,\n[Your name], Montgomery County Food Bank")
+
+    def approve(self, partner_id, base_url):
+        group = next((o for o in self.view()["proposed"] if o["partner_id"] == partner_id), None)
+        if group is None:
+            return None
+        offer = {
+            "id": self.next_id("OF"), "token": secrets.token_urlsafe(8), "partner_id": partner_id,
+            "label": group["label"], "type": group["type"], "town": group["town"], "status": "sent",
+            "when": group["when"], "trip_kind": group["trip"]["kind"], "trip_text": group["trip"]["text"],
+            "respond_by": group["answer_by"],
+            "lines": [{**ln, "accepted": None} for ln in group["lines"]],
+            "reply_note": "", "read_by": "",
+        }
+        offer["subject"] = "Same-day food available: Montgomery County Food Bank"
+        offer["message"] = self.message(offer, base_url)
+        self.state["offers"].append(offer)
+        self.log(f"Staff approved an offer to {partner_id}: {sum(ln['cases'] for ln in offer['lines'])} cases", partner_id)
+        self.save()
+        return offer
+
+    def find(self, offer_id=None, token=None):
+        return next((o for o in self.state["offers"] if o["id"] == offer_id or (token and o["token"] == token)), None)
+
+    def room_to_change(self, offer):
+        """A partner who accepted may change the answer until the answer time (design review, Dec 12).
+        Returns the most they may now take of each pallet, or None when the answer is final.
+        Taking more depends on what is still free. Once staff have checked Primarius, the partner calls."""
+        if offer["status"] != "accepted":
+            return None
+        due, now = clock_minutes(offer["respond_by"]), engine.minutes(self.state["settings"]["plan_time"])
+        if due is None or now is None or now > due:
+            return None
+        free = {p["id"]: p["free"] for p in self.plan()["move"]}
+        taken = defaultdict(int)
+        for h in self.held_and_blocked()[0]:
+            taken[h["pallet_id"]] += h["cases"]
+        return {ln["pallet_id"]: min(ln["cases"], (ln["accepted"] or 0)
+                                     + max(0, free.get(ln["pallet_id"], 0) - taken[ln["pallet_id"]]))
+                for ln in offer["lines"]}
+
+    def respond(self, offer, lines, note="", read_by="the partner's page"):
+        room = self.room_to_change(offer)
+        if offer["status"] != "sent" and room is None:
+            return False
+        changed = offer["status"] != "sent"
+        want = {ln["pallet_id"]: int(ln.get("cases") or 0) for ln in lines}
+        for ln in offer["lines"]:
+            most = room[ln["pallet_id"]] if room else ln["cases"]
+            ln["accepted"] = max(0, min(most, want.get(ln["pallet_id"], 0)))
+        took, asked = sum(ln["accepted"] for ln in offer["lines"]), sum(ln["cases"] for ln in offer["lines"])
+        offer["status"] = "accepted" if took else "declined"
+        offer["reply_note"], offer["read_by"] = note, read_by
+        self.log(f"{offer['partner_id']} " + ("changed their answer and " if changed else "")
+                 + (f"accepted {took} of {asked} cases" if took else "declined")
+                 + (f": \"{note}\"" if note else "") + ". The plan was redone for what is left.", offer["partner_id"])
+        self.save()
+        return True
+
+    def set_status(self, offer, status):
+        ok = {"confirmed": ("accepted",), "expired": ("sent",), "cancelled": ("sent", "accepted")}[status]
+        if offer["status"] not in ok:
+            return False
+        offer["status"] = status
+        self.log({"confirmed": f"Staff checked Primarius and confirmed {offer['partner_id']}'s food for the warehouse",
+                  "expired": f"No reply from {offer['partner_id']}. The plan was redone without them",
+                  "cancelled": f"Staff withdrew the offer to {offer['partner_id']}"}[status], offer["partner_id"])
+        self.save()
+        return True
+
+    def add_incoming(self, f, quiet=False):
+        cases = max(0, int(engine.num(f.get("cases"))))
+        lb_case = max(0.1, engine.num(f.get("lbs_per_case"), 20))
+        pallet = {
+            "id": self.next_id("IN"), "item_code": "IN-" + (f.get("item") or "food")[:12].upper(),
+            "item": (f.get("item") or "Incoming food")[:60], "category": f.get("category") or "Bakery",
+            "storage": f.get("storage") if f.get("storage") in claude_help.STORAGE else "Dry",
+            "source": "Retail rescue" + (f" ({f['from_store']})" if f.get("from_store") else ""),
+            "days_left": max(0, int(engine.num(f.get("days_left"), 1))),
+            "basis": "category shelf life (our estimate)",
+            "label_date": "", "on_hand": cases, "promised": 0, "free": cases, "lb_case": lb_case,
+            "location": "Arriving " + engine.clock(f.get("arrives") or "") if f.get("arrives") else "On its way",
+            "posted": False, "sorted_on": "", "donated": "", "received": "", "incoming": True,
+            "at_dock": engine.minutes(f.get("arrives") or ""),
+        }
+        # The cutoff is hard: food entered today never outlasts its category's shelf life.
+        life = self.world["shelf_life"].get((pallet["category"], pallet["storage"]))
+        if life is not None:
+            pallet["days_left"] = min(pallet["days_left"], life)
+        self.state["incoming"].append(pallet)
+        if not quiet:
+            self.log(f"Staff reported incoming food: {cases} cases of {pallet['item']}. It joined the plan.")
+            self.save()
+        return pallet
+
+    def set_date(self, pallet_id, days):
+        if days == "reset":
+            self.state["dates"].pop(pallet_id, None)
+            self.log(f"Staff put {pallet_id} back to its estimated date")
+        else:
+            days = max(-1, min(3, int(engine.num(days))))
+            p = next((x for x in self.world["pallets"] + self.state["incoming"] if x["id"] == pallet_id), None)
+            # The cutoff is hard (staff, Dec 12): a look at the pallet can bring its date in, never push it out.
+            if p is None or p["days_left"] is None or days >= p["days_left"]:
+                self.log(f"Staff tried to move {pallet_id} past its cutoff. The cutoff is hard, so nothing changed.")
+                self.save()
+                return False
+            self.state["dates"][pallet_id] = days
+            self.log(f"Staff looked at {pallet_id} and brought its date in. The plan was redone.")
+        self.save()
+        return True
+
+    def place_manually(self, pallet_id, cases, how):
+        p = next((x for x in self.plan()["move"] if x["id"] == pallet_id), None)
+        cases = max(0, min(int(engine.num(cases)), p["free"] if p else 0))
+        if not cases:
+            return False
+        how = (str(how).strip() or "placed by staff")[:60]
+        self.state["manual"].append({"pallet_id": pallet_id, "cases": cases, "how": how})
+        self.log(f"Staff placed {cases} cases of {p['item']} another way: {how}")
+        self.save()
+        return True
+
+    def reset(self):
+        self.state.update({"seq": 0, "offers": [], "incoming": [], "log": [], "dates": {}, "manual": [], "rolled": {},
+                           "orders": [],
+                           "settings": dict(engine.DEFAULTS)})
+        self.compose_trips()
+        self.save()
+
+
+class Handler(BaseHTTPRequestHandler):
+    app = None
+
+    def log_message(self, *args):
+        pass
+
+    def send(self, body, status=200, kind="application/json", keep=0):
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", f"max-age={keep}" if keep else "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        try:
+            return json.loads(self.rfile.read(n) or b"{}") if n else {}
+        except json.JSONDecodeError:
+            return {}
+
+    def base_url(self):
+        return f"http://{self.headers.get('Host') or 'localhost'}"
+
+    def public(self, o):
+        """What a partner may see: their own offer, nothing about anyone else."""
+        room = self.app.room_to_change(o)
+        return {"label": o["label"], "status": o["status"], "when": o["when"], "respond_by": o["respond_by"],
+                "how": o["trip_kind"], "can_change": room is not None, "phone": PHONE,
+                "lines": [{**{k: ln[k] for k in ("pallet_id", "item", "storage", "cases", "lbs", "use_by", "accepted")},
+                           "estimated": bool(ln.get("estimated")),
+                           "max": room[ln["pallet_id"]] if room else ln["cases"]} for ln in o["lines"]]}
+
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        with LOCK:
+            if path == "/api/state":
+                return self.send(self.app.view())
+            if path.startswith("/api/offer/"):
+                o = self.app.find(token=path.split("/")[3])
+                return self.send(self.public(o)) if o else self.send({"error": "This offer link is not valid"}, 404)
+        if path.startswith("/design/"):  # the shared stylesheet and pictograms, and nothing else
+            f = (DESIGN / path[len("/design/"):]).resolve()
+            if f.suffix in DESIGN_KINDS and DESIGN.resolve() in f.parents and f.is_file():
+                return self.send(f.read_bytes(), kind=DESIGN_KINDS[f.suffix], keep=3600)
+            return self.send({"error": "not found"}, 404)
+        name = {"/": "index.html", "/partner": "partner.html"}.get(path)
+        if name and (STATIC / name).exists():
+            return self.send((STATIC / name).read_bytes(), kind="text/html; charset=utf-8")
+        self.send({"error": "not found"}, 404)
+
+    def do_POST(self):
+        try:
+            self.post()
+        except Exception as e:  # a bad request must not take the app down
+            self.send({"error": f"Something went wrong: {e}"}, 500)
+
+    def post(self):
+        parts = self.path.split("?")[0].strip("/").split("/")
+        data = self.body()
+        app = self.app
+        with LOCK:
+            if parts[:2] == ["api", "offers"] and len(parts) == 2:
+                o = app.approve(data.get("partner_id"), self.base_url())
+                return self.send(o or {"error": "That partner is no longer in the plan"}, 200 if o else 409)
+            if parts[:2] == ["api", "offers"] and len(parts) == 4:
+                o = app.find(offer_id=parts[2])
+                if not o:
+                    return self.send({"error": "No such offer"}, 404)
+                if parts[3] == "message":
+                    o["message"] = str(data.get("message", ""))[:4000]
+                    app.save()
+                    return self.send(o)
+                if parts[3] == "reply":
+                    read = claude_help.read_reply(str(data.get("text", ""))[:2000], o["lines"])
+                    ok = app.respond(o, read["lines"], read.get("note", ""),
+                                     "Claude, from a pasted reply" if read["read_by"] == "Claude"
+                                     else "keyword rules, from a pasted reply")
+                    return self.send({"ok": ok, **read})
+                if parts[3] in ("confirm", "expire", "cancel"):
+                    ok = app.set_status(o, {"confirm": "confirmed", "expire": "expired", "cancel": "cancelled"}[parts[3]])
+                    return self.send({"ok": ok})
+            if parts[:2] == ["api", "offer"] and len(parts) == 4 and parts[3] == "respond":
+                o = app.find(token=parts[2])
+                if not o:
+                    return self.send({"error": "This offer link is not valid"}, 404)
+                ok = app.respond(o, data.get("lines", []), str(data.get("note", ""))[:300])
+                return self.send({"ok": ok, **self.public(o)})
+            if parts == ["api", "intake", "parse"]:
+                return self.send(claude_help.read_note(str(data.get("text", ""))[:2000], app.world))
+            if parts[:2] == ["api", "trucks"] and len(parts) == 4 and parts[3] == "in":
+                return self.send({"ok": app.roll_in(parts[2].replace("%20", " "))})
+            if parts == ["api", "orders"]:
+                o = app.add_order(data.get("partner_id"), data.get("kind"), data.get("day", 0), data.get("time", ""))
+                return self.send(o or {"error": "Pick a partner and a time"}, 200 if o else 400)
+            if parts[:2] == ["api", "orders"] and len(parts) == 4 and parts[3] == "delete":
+                app.state["orders"] = [o for o in app.state["orders"] if o["id"] != parts[2]]
+                app.compose_trips()
+                app.save()
+                return self.send({"ok": True})
+            if parts == ["api", "incoming"]:
+                return self.send(app.pallet_json(app.add_incoming(data)))
+            if parts[:2] == ["api", "incoming"] and len(parts) == 4 and parts[3] == "delete":
+                app.state["incoming"] = [p for p in app.state["incoming"] if p["id"] != parts[2]]
+                app.save()
+                return self.send({"ok": True})
+            if parts[:2] == ["api", "pallets"] and len(parts) == 4:
+                if parts[3] == "date":
+                    return self.send({"ok": app.set_date(parts[2], data.get("days_left"))})
+                if parts[3] == "manual":
+                    return self.send({"ok": app.place_manually(parts[2], data.get("cases"), data.get("how", ""))})
+            if parts == ["api", "settings"]:
+                for k in ("lb_max_per_household", "lb_per_item", "horizon"):
+                    if k in data:
+                        app.state["settings"][k] = max(0, min(200, int(engine.num(data[k]))))
+                for k in ("same_day_extra_trips", "next_day_pickups", "follow_clock"):
+                    if k in data:
+                        app.state["settings"][k] = bool(data[k])
+                if engine.minutes(str(data.get("plan_time", ""))) is not None:
+                    app.state["settings"]["plan_time"] = str(data["plan_time"])[:5]
+                app.save()
+                return self.send(app.state["settings"])
+            if parts == ["api", "reset"]:
+                app.reset()
+                return self.send({"ok": True})
+        self.send({"error": "not found"}, 404)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Same-Day Rescue web app")
+    ap.add_argument("--data", default=HERE.parent / "data", help="folder holding the exports")
+    ap.add_argument("--state", default=HERE / "state.json", help="where the app keeps its own notes")
+    ap.add_argument("--today", default=None, help="planning date, YYYY-MM-DD (default: read from the exports)")
+    ap.add_argument("--port", type=int, default=8765)
+    a = ap.parse_args()
+    Handler.app = App(a.data, a.state, a.today)
+    server = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
+    print(f"Same-Day Rescue is running at http://localhost:{a.port}  (Ctrl+C to stop)")
+    print("Claude: " + ("on" if claude_help.status()["on"] else "off. " + claude_help.status()["why"]))
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

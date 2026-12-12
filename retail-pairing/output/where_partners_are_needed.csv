@@ -1,0 +1,10 @@
+town,stores_without_a_partner,perishable_lbs_per_week,qualifying_partners_in_town,partners_one_day_a_week_short,store_ids
+Conroe,20,56623,7,"P-001, P-004, P-006, P-011, P-016, P-021, P-023, P-034, P-035, P-038, P-045, P-047","S-04, S-16, S-17, S-23, S-34, S-35, S-36, S-38, S-39, S-40, S-45, S-51, S-52, S-53, S-55, S-56, S-61, S-64, S-66, S-70"
+The Woodlands,10,31152,1,"P-019, P-032, P-033, P-043","S-07, S-20, S-26, S-27, S-41, S-42, S-43, S-47, S-50, S-59"
+Magnolia,3,17685,5,,"S-03, S-10, S-44"
+New Caney,2,12717,0,,"S-18, S-37"
+Willis,1,7511,2,P-020,S-13
+Porter,2,7414,0,,"S-11, S-48"
+Spring,3,4447,1,P-002,"S-25, S-31, S-49"
+Montgomery,1,3684,2,,S-02
+Pinehurst,1,3346,1,P-024,S-29

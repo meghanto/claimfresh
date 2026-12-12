@@ -1,0 +1,485 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Same-Day Rescue</title>
+<link rel="stylesheet" href="/design/civic-console.css">
+<style>
+/* Civic Console (design/README.md). The colours are repeated here so the page still reads if /design/ is not served. */
+:root{--ink:#18384a;--dim:#3f5a6b;--line:#c5d0d8;--edge:#718b9d;--bg:#f7f7f0;--card:#fff;--panel:#e3e8eb;--blue:#005a9c;--blue-bg:#dceaf6;
+  --good:#176343;--good-d:#0c4029;--good-bg:#ddefe4;--warn:#925000;--warn-bg:#f7e9d2;--yellow:#ffd65c;--yellow-bg:#fff1c2;--crit:#a6212b;--crit-bg:#f6dedf}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 "Noto Sans","Segoe UI",system-ui,-apple-system,sans-serif;color:var(--ink);background:var(--bg)}
+:focus-visible{outline:3px solid #18384a;outline-offset:3px;box-shadow:0 0 0 6px #ffd65c}
+header{background:var(--ink);color:#fff;padding:8px 24px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header .sub,header label{color:#fff} header .pic{border-color:#fff}
+h1{font-size:22px;margin:0;line-height:1.2} h2{font-size:19px;margin:0 0 8px} h3{font-size:17px;margin:0}
+.sub{color:var(--dim);font-size:14px} .grow{flex:1}
+.wrap{max-width:1440px;margin:0 auto;padding:8px 24px 24px}
+.oneline{margin:0 0 8px;font-size:14px;color:var(--dim)}
+.credit{max-width:1440px;margin:0 auto;padding:0 24px 24px;font-size:14px;color:var(--dim)}
+.note{background:var(--yellow-bg);border-left:4px solid var(--warn);padding:8px 12px;border-radius:4px;margin-bottom:12px}
+/* Pictogram tile: always next to its words */
+.pic{flex:none;width:44px;height:44px;border-radius:10px;border:2px solid var(--ink);background:#fff;display:inline-flex;align-items:center;justify-content:center}
+.pic img{width:84%;height:84%} .pic.green{background:var(--good-bg)} .pic.blue{background:var(--blue-bg)} .pic.amber{background:var(--warn-bg)} .pic.red{background:var(--crit-bg)}
+.withpic{display:flex;align-items:center;gap:8px}
+/* Status chips: colour plus words */
+.chip{display:inline-flex;align-items:center;gap:5px;border-radius:8px;padding:1px 9px;font-size:14px;font-weight:700;background:var(--panel);color:var(--ink);border:2px solid currentColor;white-space:nowrap}
+.chip img{width:20px;height:20px} .card .chip{white-space:normal}
+.chip.crit{background:var(--crit-bg);color:var(--crit)} .chip.serious{background:var(--warn-bg);color:var(--warn)}
+.chip.warn{background:var(--yellow-bg);color:var(--warn)} .chip.good{background:var(--good-bg);color:var(--good)}
+.chip.blue{background:var(--blue-bg);color:var(--blue)}
+.tiles{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.tile{flex:1 1 130px;background:var(--card);border:2px solid var(--edge);border-radius:10px;padding:4px 10px;display:flex;flex-direction:column}
+.tile .label{font-size:14px;color:var(--dim)} .tile .value{font-size:19px;font-weight:700;line-height:1.2}
+.meter{background:var(--card);border:2px solid var(--edge);border-radius:10px;padding:5px 12px;margin-bottom:8px;display:flex;gap:4px 16px;align-items:center;flex-wrap:wrap}
+.bar{display:flex;gap:2px;height:10px;flex:1 1 200px;min-width:160px} .bar span{border-radius:3px;min-width:0}
+.legend{display:flex;gap:2px 14px;flex-wrap:wrap;font-size:14px} .legend i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px}
+nav{display:flex;gap:4px;border-bottom:2px solid var(--edge);margin-bottom:12px;flex-wrap:wrap}
+nav button{display:inline-flex;align-items:center;gap:6px;min-height:48px;border:2px solid transparent;border-bottom:0;border-radius:8px 8px 0 0;background:none;padding:4px 10px;font:inherit;font-size:15px;font-weight:600;color:var(--blue);cursor:pointer}
+nav button img{width:26px;height:26px}
+nav button.on{color:var(--ink);background:var(--card);border-color:var(--edge);margin-bottom:-2px;padding-bottom:6px}
+nav button .count{font-weight:700;font-size:14px;background:var(--panel);color:var(--ink);border-radius:8px;padding:0 7px}
+table{border-collapse:collapse;width:100%;background:var(--card)} th,td{border-bottom:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
+th{font-size:14px;color:var(--dim);font-weight:700;background:var(--panel)} td.n,th.n{text-align:right;white-space:nowrap}
+.box{background:var(--card);border:2px solid var(--edge);border-radius:12px;overflow:hidden}
+.card{background:var(--card);border:2px solid var(--edge);border-radius:12px;padding:10px 14px;margin-bottom:10px}
+.card.next{border:3px solid var(--ink)}
+.card .head{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin-bottom:6px} .card .head.mid{align-items:center}
+.card ul{margin:4px 0 8px;padding-left:20px} .card table{margin:6px 0 10px} .card td,.card th{padding:4px 8px;font-size:15px}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start}
+/* Plan page: what is happening on the left, what the coordinator decides on the right and always in view */
+.plan{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+.decide{position:sticky;top:8px;max-height:calc(100vh - 16px);overflow:auto;background:var(--panel);border:2px solid var(--edge);border-radius:12px;padding:10px 12px}
+@media(max-width:1000px){.cols,.plan{grid-template-columns:1fr} .decide{order:-1;position:static;max-height:none}}
+.headline{margin:0 0 10px} .headline .big{font-size:22px;line-height:1.25}
+.changed{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--yellow-bg);border:2px solid var(--warn);border-radius:12px;padding:8px 12px;margin-bottom:10px}
+/* Buttons look pressable: 48 px or taller, a 3 px edge underneath, 2 px of travel. One green primary per screen. */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:4px 16px;font:inherit;font-weight:600;line-height:1.2;border-radius:8px;
+  border:2px solid var(--blue);background:#fff;color:var(--blue);box-shadow:0 3px 0 var(--blue);cursor:pointer;text-decoration:none;transition:transform .1s,box-shadow .1s}
+.btn:active{transform:translateY(2px);box-shadow:0 1px 0 var(--blue)}
+.btn.primary{min-height:56px;background:var(--good);color:#fff;border-color:var(--good-d);box-shadow:0 4px 0 var(--good-d)}
+.btn.primary:active{box-shadow:0 1px 0 var(--good-d)}
+.btn.small{padding:4px 12px;font-size:15px}
+.btn:disabled{opacity:.5;cursor:default}
+@media(prefers-reduced-motion:reduce){.btn{transition:none}}
+textarea,input,select{font:inherit;color:var(--ink);border:2px solid var(--edge);border-radius:8px;padding:6px 8px;width:100%;background:#fff}
+select,input:not([type=checkbox]):not([type=range]){min-height:48px}
+input[type=checkbox]{width:22px;height:22px;padding:0;flex:none;accent-color:var(--good)}
+textarea{min-height:90px;resize:vertical} .msg{min-height:230px;font-size:15px;margin:6px 0}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:10px 0}
+label{font-size:14px;color:var(--dim);display:block;margin-bottom:2px}
+label.check{display:flex;align-items:center;gap:8px;min-height:48px;margin:0;font-size:16px;color:var(--ink)}
+.going{font-size:15px;margin:0 0 4px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;white-space:nowrap} .dim{color:var(--dim)} .small{font-size:14px}
+.slider{display:flex;align-items:center;gap:10px;flex-wrap:wrap} .slider input{width:180px;padding:0;border:0}
+details{margin:6px 0} summary{cursor:pointer;font-weight:600;min-height:32px}
+.log{list-style:none;padding:0;margin:0} .log li{padding:5px 0;border-bottom:1px solid var(--line)}
+@media print{header,.tiles,.meter,nav,.note,.oneline,.credit,.noprint{display:none!important} body{background:#fff} .wrap{padding:0} .decide{position:static;max-height:none}}
+</style>
+</head>
+<body>
+<header>
+  <span class="pic"><img src="/design/pictograms/home.svg" alt="" onerror="this.parentNode.style.display='none'"></span>
+  <div><h1>Same-Day Rescue</h1><div class="sub">Montgomery County Food Bank · for the Retail Sourcing Coordinator</div></div>
+  <div class="grow"></div>
+  <span class="chip" id="day"></span>
+  <label class="sub" style="display:flex;align-items:center;gap:6px;margin:0">Time now
+    <input type="time" id="now" style="width:auto;padding:3px 6px"></label>
+  <label class="sub" style="display:flex;align-items:center;gap:6px;margin:0" title="Keep the time on the real clock, so the plan keeps up as truck runs leave">
+    <input type="checkbox" id="clock" data-check="follow_clock"> follow the clock</label>
+  <span class="chip" id="claude"></span>
+  <button class="btn small" data-act="reset">Start the day over</button>
+</header>
+<div class="wrap">
+  <p class="oneline">Nothing is sent automatically and nothing is written to Primarius. You approve each offer and send it yourself.</p>
+  <div class="tiles" id="tiles"></div>
+  <div class="meter" id="meter"></div>
+  <nav id="tabs"></nav>
+  <main id="view"></main>
+</div>
+<footer class="credit">Pictograms: OpenMoji (openmoji.org), CC BY-SA 4.0.</footer>
+<script>
+let order = {partner_id: '', kind: 'pickup', day: 0, time: '08:30'};
+let S = null, tab = location.hash.slice(1) || 'move', note = {text: '', read: null}, replyOpen = {}, busy = false;
+const $ = s => document.querySelector(s);
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const n = x => Number(x || 0).toLocaleString('en-US');
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  return r.json();
+}
+async function refresh(force) {
+  const s = await api('/api/state');
+  if (force || !S || s.version !== S.version) { S = s; render(); }
+}
+const typing = () => ['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement?.tagName);
+setInterval(() => { if (!typing() && !busy) refresh(); }, 2500);
+
+const URGENT = {0: ['crit', 'Today'], 1: ['serious', 'By tomorrow'], 2: ['warn', 'Within 2 days']};
+const STATE = {manual: ['', 'placed by staff'], proposed: ['', 'proposed'], offered: ['blue', 'offered, waiting'], accepted: ['good', 'accepted'], confirmed: ['good', 'accepted and checked']};
+const STATUS = {sent: ['blue', 'Waiting for a reply'], accepted: ['good', 'Accepted'], declined: ['crit', 'Declined'],
+  expired: ['', 'No reply'], confirmed: ['good', 'Checked in Primarius'], cancelled: ['', 'Withdrawn']};
+
+function render() {
+  $('#day').textContent = S.today;
+  if (document.activeElement !== $('#now')) $('#now').value = S.settings.plan_time;
+  $('#now').disabled = S.settings.follow_clock; $('#clock').checked = S.settings.follow_clock;
+  $('#claude').className = 'chip ' + (S.claude.on ? 'good' : '');
+  $('#claude').textContent = S.claude.on ? 'Claude reads notes and replies' : 'Claude is off: using keyword rules';
+  $('#claude').title = S.claude.on ? S.claude.model : S.claude.why;
+  const N = S.numbers, c = N.cases_by, l = N.lbs_by;
+  $('#tiles').innerHTML = [
+    ['Needs to move', `${n(N.pallets)} pallets`, `${n(N.cases)} free cases · ${n(N.lbs)} lb`],
+    ['Proposed', `${n(c.proposed)} cases`, 'waiting for your approval'],
+    ['Offered', `${n(c.offered)} cases`, 'waiting for a partner to answer'],
+    ['Accepted', `${n(c.accepted)} cases`, 'a partner said yes'],
+    ['Placed another way', `${n(c.manual)} cases`, 'by staff: phone, market, other'],
+    ['No home yet', `${n(c.none)} cases`, 'needs a person'],
+    ['Past its cutoff', `${n(N.past)} pallets`, 'hard cutoff: never offered'],
+  ].map(t => `<div class="tile" title="${esc(t[2])}"><span class="label">${t[0]}</span><span class="value">${t[1]}</span></div>`).join('');
+  const parts = [['Accepted', l.accepted, '#176343'], ['Offered', l.offered, '#005a9c'], ['Proposed', l.proposed, '#8fbbe0'],
+    ['Placed another way by staff', l.manual, '#18384a'], ['No home yet', l.none, '#b8c4cc']];
+  $('#meter').innerHTML = `<span class="small dim">Today's ${n(N.lbs)} lb of short-life food</span>
+    <div class="bar">${parts.filter(p => p[1] > 0).map(p => `<span style="flex:${p[1]};background:${p[2]}" title="${p[0]}: ${n(p[1])} lb"></span>`).join('')}</div>
+    <div class="legend">${parts.map(p => `<span><i style="background:${p[2]}"></i>${p[0]} <b>${n(p[1])} lb</b></span>`).join('')}</div>`;
+  const tabs = [['move', 'What needs to move', N.pallets, 'short-date'], ['plan', 'Plan and offers', S.proposed.length + S.offers.filter(o => o.status === 'sent').length, 'message'],
+    ['incoming', 'Trucks and orders', S.trucks.filter(t => !t.rolled_in).length + S.incoming.length + S.new_orders.length, 'truck'],
+    ['sheet', 'Warehouse sheet', S.sheet.length, 'warehouse-sheet'], ['learned', 'What we have learned', S.learned.length, 'partner']];
+  $('#tabs').innerHTML = tabs.map(t => `<button class="${tab === t[0] ? 'on' : ''}" data-tab="${t[0]}"><img src="/design/pictograms/${t[3]}.svg" alt="" onerror="this.style.display='none'">${t[1]} <span class="count">${t[2]}</span></button>`).join('');
+  $('#view').innerHTML = {move: viewMove, plan: viewPlan, incoming: viewIncoming, sheet: viewSheet, learned: viewLearned}[tab]();
+}
+
+function useBy(p) {
+  const u = p.days_left > 2 ? ['', `Within ${p.days_left} days`] : URGENT[Math.max(0, p.days_left)];
+  return `<span class="chip ${u[0]}">${u[1]}</span><div class="small dim">${esc(p.basis)}</div>`;
+}
+function dateFix(p, always) {
+  if (p.basis_kind === 'label' && !always) return '';
+  // The cutoff is hard (staff, Dec 12): a look at the pallet can bring its date in, never push it out.
+  const sooner = [[1, 'Good through tomorrow'], [0, 'Today only'], [-1, 'Past its date']].filter(([v]) => v < p.days_left);
+  if (!sooner.length && p.basis_kind !== 'staff') return '';
+  return `<select class="small" style="margin-top:5px" data-date="${esc(p.id)}"><option value="">Bring the date in…</option>
+    ${sooner.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}
+    ${p.basis_kind === 'staff' ? '<option value="reset">Back to the cutoff</option>' : ''}</select>`;
+}
+function viewMove() {
+  const rows = S.pallets.map(p => `<tr>
+    <td>${useBy(p)}${dateFix(p)}</td>
+    <td><b>${esc(p.item)}</b><div class="small dim">${esc(p.id)} · ${esc(p.location)} · ${esc(p.source)}</div></td>
+    <td>${esc(p.storage)}</td>
+    <td class="n"><b>${n(p.free)}</b><div class="small dim">of ${n(p.on_hand)}${p.promised ? `, ${n(p.promised)} promised` : ''}<br>${n(p.lbs)} lb</div></td>
+    <td class="small">${p.notes.map(esc).join('<br>')}${['inside', 'outside'].includes(p.guideline.status) ? `<br><span class="dim">${esc(p.guideline.text)}</span>` : ''}</td>
+    <td>${p.going.map(g => `<p class="going"><b>${esc(g.partner_id)}</b> · ${n(g.cases)} cases <span class="chip ${STATE[g.state][0]}">${STATE[g.state][1]}</span></p>`).join('')}
+        ${p.unplaced ? `<p class="going"><span class="chip crit">No home yet</span> ${n(p.unplaced.cases)} cases. ${esc(p.unplaced.reason)}</p>` : ''}
+        <button class="btn quiet small" data-act="manual" data-id="${esc(p.id)}" data-free="${p.free}">Placed another way</button></td></tr>`).join('');
+  const changes = S.date_changes.map(d => `<li><b>${esc(d.id)}</b> ${esc(d.item)}: now ${esc(d.now)}
+    <button class="btn quiet small" data-act="undodate" data-id="${esc(d.id)}">Undo</button></li>`).join('');
+  const G = {inside: ['good', 'Inside the guideline'], outside: ['crit', 'Outside the guideline'], no_date: ['', 'No label date'], none: ['', 'No rule for this food']};
+  const past = S.past.map(p => `<tr><td><b>${esc(p.item)}</b><div class="small dim">${esc(p.id)} · ${esc(p.location)}</div></td><td>${esc(p.storage)}</td>
+    <td class="n">${Math.abs(p.days_left)} days past<div class="small dim">${esc(p.basis)}</div></td><td class="n">${n(p.free)}<div class="small dim">${n(p.lbs)} lb</div></td>
+    <td class="small"><span class="chip ${G[p.guideline.status][0]}">${G[p.guideline.status][1]}</span> ${esc(p.guideline.text)}</td>
+    <td>${dateFix(p, true)}</td></tr>`).join('');
+  const gcount = k => S.past.filter(p => p.guideline.status === k);
+  const glbs = k => gcount(k).reduce((a, p) => a + p.lbs, 0);
+  return `<p class="dim small" style="margin-top:0">Staff already place short-life food by phone and at mobile markets. Record that here with "Placed another way", so the plan leaves it alone and the food bank can see how much each route moves.</p>
+    <div class="box"><table><tr><th>Use by</th><th>Food</th><th>Storage</th><th class="n">Free cases</th><th>Check first</th><th style="min-width:270px">Where it is going</th></tr>${rows}</table></div>
+    ${changes ? `<p class="small" style="margin:10px 0 4px"><b>Dates corrected by staff today</b></p><ul class="log small">${changes}</ul>` : ''}
+    <details ${S.past.length ? 'open' : ''}><summary>Past its cutoff: ${S.past.length} pallets. The cutoff is hard, so these stay off the plan.</summary>
+    <div class="note" style="margin-top:8px">Houston Food Bank's date-label sheet says a date is about <b>quality, not safety</b> (infant formula is the exception), and that food past its date should be safe if it was stored properly.
+      Of these ${S.past.length} pallets, <b>${gcount('inside').length} (${n(glbs('inside'))} lb) are still inside Houston Food Bank's donation guideline</b>, ${gcount('outside').length} are outside it, and ${gcount('none').length + gcount('no_date').length} have no rule or no label date.
+      Montgomery County Food Bank staff told us their cutoffs are hard, so the app never offers these and has no way to bring one back. The guideline is shown for reference.<br>
+      <b>Signs that food is spoiled:</b> ${S.spoiled_signs.map(esc).join('; ')}.</div>
+    <div class="box"><table><tr><th>Food</th><th>Storage</th><th class="n">Date</th><th class="n">Free cases</th><th>Houston Food Bank's donation guideline</th><th>Changed by staff</th></tr>${past}</table></div></details>`;
+}
+
+function lineTable(lines, withAccepted) {
+  return `<table><tr><th class="n">Cases</th><th>Food</th><th>Pallet</th><th>Use</th>${withAccepted ? '<th class="n">Accepted</th>' : ''}</tr>
+    ${lines.map(l => `<tr><td class="n">${n(l.cases)}</td><td>${esc(l.item)} <span class="dim">(${esc(l.storage.toLowerCase())})</span>${l.arrives ? `<div class="small dim">reaches the dock ${esc(l.arrives)}</div>` : ''}</td><td>${esc(l.pallet_id)}</td>
+      <td>${esc(l.use_by)}${l.estimated ? ' <span class="dim">(estimate)</span>' : ''}</td>${withAccepted ? `<td class="n">${l.accepted === null ? '' : n(l.accepted)}</td>` : ''}</tr>`).join('')}</table>`;
+}
+let rulesOpen = false;  // the rules panel stays as the coordinator left it when the plan is redrawn
+document.addEventListener('toggle', e => { if (e.target.id === 'rules') rulesOpen = e.target.open; }, true);
+// '7:45 AM' or '07:45' into minutes after midnight; null when it does not parse.
+function mins(t) {
+  const m = /^\s*(\d{1,2}):(\d{2})\s*([AP]M)?/i.exec(String(t ?? ''));
+  if (!m) return null;
+  const h = m[3] ? Number(m[1]) % 12 + (m[3].toUpperCase() === 'PM' ? 12 : 0) : Number(m[1]);
+  return h * 60 + Number(m[2]);
+}
+const pic = (name, tint) => `<span class="pic ${tint || ''}"><img src="/design/pictograms/${name}.svg" alt="" onerror="this.parentNode.style.display='none'"></span>`;
+function viewPlan() {
+  const N = S.numbers, c = N.cases_by, cmp = S.compare, more = cmp.joint_cases - cmp.single_cases;
+  const now = mins(S.settings.plan_time), sum = lines => lines.reduce((a, l) => a + l.cases, 0);
+  // What you decide, in the order the decisions run out: the earliest answer time is on top.
+  // An answer time that does not parse keeps the engine's order.
+  const queue = S.proposed.map((o, i) => ({o, i, by: mins(o.answer_by) ?? Infinity}))
+    .sort((a, b) => (a.by === b.by ? 0 : a.by - b.by) || a.i - b.i).map(x => x.o);
+  const deadline = o => {
+    const by = mins(o.answer_by);
+    if (by === null || now === null) return `<span class="chip">Answer by ${esc(o.answer_by)}</span>`;
+    const left = by - now;
+    const words = left <= 0 ? 'Decide now' : left < 60 ? `${left} minute${left === 1 ? '' : 's'} left` : `${Math.floor(left / 60)} h ${left % 60} min left`;
+    return `<span class="chip ${left <= 10 ? 'crit' : left <= 30 ? 'serious' : ''}"><img src="/design/pictograms/answer-by.svg" alt="" onerror="this.style.display='none'">${words} · answer by ${esc(o.answer_by)}</span>`;
+  };
+  const card = (o, i) => `<div class="card ${i === 0 ? 'next' : ''}">
+    <div class="row" style="margin:0 0 6px">${deadline(o)}
+      ${o.trip.kind === 'delivery' ? '<span class="chip warn">Dispatch confirmation needed</span>' : ''}
+      ${['extra', 'nextday'].includes(o.trip.kind) ? '<span class="chip blue">Partner must drive in</span>' : ''}</div>
+    <div class="head"><h3>${esc(o.partner_id)}</h3><span class="dim">${esc(o.type)} · ${esc(o.town)}</span><span class="grow"></span>
+      <b>${n(sum(o.lines))} cases · ${n(o.lbs)} lb</b></div>
+    <ul>${o.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>
+    ${lineTable(o.lines)}
+    <button class="btn ${i === 0 ? 'primary' : ''}" data-act="approve" data-id="${esc(o.partner_id)}">Approve and draft the offer</button></div>`;
+  const checks = S.offers.filter(o => o.status === 'accepted').map((o, i) => `<div class="card">
+    <div class="head mid">${pic('accepted', 'green')}<h3>${esc(o.partner_id)}</h3>
+      <span class="dim">accepted ${n(o.lines.reduce((a, l) => a + (l.accepted || 0), 0))} of ${n(sum(o.lines))} cases</span></div>
+    <button class="btn ${!queue.length && i === 0 ? 'primary' : ''}" data-act="confirm" data-id="${esc(o.id)}">I checked Primarius: put it on the warehouse sheet</button></div>`).join('');
+  const out = S.offers.map(o => {
+    const st = STATUS[o.status];
+    const took = o.lines.reduce((a, l) => a + (l.accepted || 0), 0), asked = sum(o.lines);
+    return `<div class="card">
+      <div class="head"><h3>${esc(o.partner_id)}</h3><span class="dim">${esc(o.type)} · ${esc(o.id)}</span><span class="grow"></span>
+        <span class="chip ${st[0]}">${st[1]}${o.status === 'sent' ? ` · answer by ${esc(o.respond_by)}` : ''}${['accepted', 'confirmed'].includes(o.status) ? ` · ${n(took)} of ${n(asked)} cases` : ''}</span></div>
+      ${lineTable(o.lines, o.status !== 'sent')}
+      ${o.reply_note ? `<p class="small"><b>Their note:</b> ${esc(o.reply_note)}</p>` : ''}
+      ${o.read_by && o.status !== 'sent' ? `<p class="small dim">Answer read by ${esc(o.read_by)}.</p>` : ''}
+      ${o.status === 'sent' ? `<details><summary>Message to send</summary>
+          <textarea class="msg" data-msg="${esc(o.id)}">${esc(o.message)}</textarea>
+          <div class="row"><button class="btn small" data-act="copy" data-id="${esc(o.id)}">Copy the message</button>
+          <span class="small dim">Send it from your own email or phone. The app sends nothing.</span></div></details>
+        <div class="row"><a class="btn small" target="_blank" href="/partner?t=${esc(o.token)}">Open the partner's page</a>
+          <button class="btn small" data-act="replytoggle" data-id="${esc(o.id)}">They replied by text or email</button>
+          <button class="btn small" data-act="expire" data-id="${esc(o.id)}">No reply: move on</button>
+          <button class="btn small" data-act="cancel" data-id="${esc(o.id)}">Withdraw</button></div>
+        ${replyOpen[o.id] ? `<div style="margin-top:8px"><textarea data-reply="${esc(o.id)}" placeholder="Paste what the partner wrote, for example: We can take the bread but only 10 of the milk, picking up at 11"></textarea>
+          <div class="row"><button class="btn small" data-act="reply" data-id="${esc(o.id)}">Read the reply</button></div></div>` : ''}` : ''}
+      ${o.status === 'accepted' ? `<div class="row"><button class="btn small" data-act="confirm" data-id="${esc(o.id)}">I checked Primarius: put it on the warehouse sheet</button>
+          <button class="btn small" data-act="cancel" data-id="${esc(o.id)}">Withdraw</button></div>` : ''}
+    </div>`;
+  }).join('');
+  const OVER = {inside: 'Houston Food Bank\'s guideline would still take it', outside: 'Too close to its date for Houston Food Bank', no_date: 'No label date: Houston Food Bank does not take undated items', none: 'No Houston Food Bank rule for this food'};
+  const none = S.pallets.filter(p => p.unplaced).map(p => `<tr><td>${useBy(p)}</td><td><b>${esc(p.item)}</b><div class="small dim">${esc(p.id)}</div></td>
+    <td class="n">${n(p.unplaced.cases)}</td><td>${esc(p.unplaced.reason)}</td>
+    <td class="small">${OVER[p.guideline.status]}${p.guideline.rule ? `<div class="dim">${esc(p.guideline.row)}: ${esc(p.guideline.rule)}</div>` : ''}</td></tr>`).join('');
+  // How the plan is made up. Proposed cases split by the trip each line would ride.
+  const K = {planned: 0, extra: 0, nextday: 0};
+  S.proposed.forEach(o => o.lines.forEach(l => {
+    const k = l.via || o.trip.kind;
+    K[['pickup', 'delivery', 'truck'].includes(k) ? 'planned' : k === 'nextday' ? 'nextday' : 'extra'] += l.cases;
+  }));
+  const mix = [['Already scheduled trips', K.planned, 'proposed', true], ['Additional same-day partner pickups', K.extra, 'proposed', true],
+    ['Additional later-morning partner pickups', K.nextday, 'proposed', true], ['Offered and waiting for an answer', c.offered, '', false],
+    ['Accepted by a partner', c.accepted, '', false], ['Placed another way by staff', c.manual, '', false], ['No proposed destination', c.none, '', true]]
+    .filter(r => r[3] || r[1] > 0)
+    .map(r => `<tr><td>${r[0]}${r[2] ? ` <span class="dim">· ${r[2]}</span>` : ''}</td><td class="n"><b>${n(r[1])}</b></td></tr>`).join('');
+  // The headline counts matches, not homes: nothing is placed until a partner says yes.
+  const matched = c.proposed + c.offered + c.accepted;
+  const facts = [`${n(S.proposed.length)} offer${S.proposed.length === 1 ? '' : 's'} awaiting approval`];
+  if (S.offers.length) facts.push(...(c.accepted ? [] : ['0 cases accepted']), `${n(c.offered)} cases waiting for an answer`);
+  facts.push(`${n(c.none)} cases still need a destination`);
+  const headline = `<div class="headline"><div class="big">${c.accepted
+      ? `<b>${n(c.accepted)} cases accepted by partners</b> <span class="dim">· ${n(matched)} matched to potential recipients</span>`
+      : `<b>${n(matched)} cases matched to potential recipients</b>`}</div>
+    <div class="dim">${facts.join(' · ')}</div></div>`;
+  const last = S.log[0];
+  const changed = last ? `<div class="changed"><div><b>${esc(last.at)} · Plan updated</b><br>${esc(last.text)}</div><span class="grow"></span>
+      <button class="btn small" data-tab="learned">Review changes</button></div>` : '';
+  const rules = `<details id="rules" class="card noprint" ${rulesOpen ? 'open' : ''}><summary>Planning rules and assumptions</summary>
+      <div class="slider" style="margin-top:8px"><span>Fresh food per household, at most:</span>
+        <input type="range" min="10" max="40" step="1" value="${S.settings.lb_max_per_household}" data-setting="lb_max_per_household">
+        <b id="lbv">${S.settings.lb_max_per_household} lb</b></div>
+      <p class="small dim" style="margin:2px 0 6px">Staff: about 15 to 20 lb. Partners are filled to ${Math.min(S.settings.lb_per_household, S.settings.lb_max_per_household)} lb first.</p>
+      <label class="check"><input type="checkbox" data-check="next_day_pickups" ${S.settings.next_day_pickups ? 'checked' : ''}> Partners may collect at the dock tomorrow morning</label>
+      <label class="check"><input type="checkbox" data-check="same_day_extra_trips" ${S.settings.same_day_extra_trips ? 'checked' : ''}> Partners may make an extra trip today</label>
+      <p class="small dim" style="margin:6px 0 0">${more > 0 ? `Planning every pallet together places <b>${n(more)} more cases</b> than one pallet at a time (${n(cmp.joint_cases)} against ${n(cmp.single_cases)}).`
+        : `Planning every pallet together places no more than one at a time here (${n(cmp.joint_cases)} against ${n(cmp.single_cases)} cases): partners have room today.`}</p>
+      <p class="small dim" style="margin:6px 0 0">Food bank trucks cannot add same-day trips, because trucks are the limit. A partner's own extra trip can happen (staff, Dec 12), and nobody has time to call them today, so the offer link stands in for the call.
+        Trucks start moving at ${esc(S.trucks_start)} and take ${S.settings.load_minutes} minutes to load, so a truck that has left takes nothing more.
+        Food must arrive ${S.settings.drop_lead_minutes} minutes before the doors open. Travel time comes from estimated miles to each ZIP code at ${S.settings.mph} mph.</p></details>`;
+  return `${headline}
+    <div class="plan"><div>
+      <h2>What is happening</h2>
+      ${changed}
+      <div class="card"><table style="margin-top:0"><tr><th>Where the ${n(N.cases)} short-life cases stand</th><th class="n">Cases</th></tr>${mix}
+        <tr><td><b>Total</b></td><td class="n"><b>${n(N.cases)}</b></td></tr></table>
+        <p class="small dim" style="margin:0">These are offers, not acceptances.</p></div>
+      <h2 style="margin-top:14px">Offers out (${S.offers.length})</h2>
+      ${out || '<p class="dim">No offers yet. Approve a proposed offer to draft its message and get the partner\'s link.</p>'}
+      ${none ? `<h2 class="withpic" style="margin-top:14px">${pic('no-home', 'red')} No home yet</h2><div class="box"><table><tr><th>Use by</th><th>Food</th><th class="n">Cases</th><th>Why</th><th>Overflow to Houston Food Bank?</th></tr>${none}</table></div>` : ''}
+      ${rules}
+    </div><div class="decide">
+      <div class="row" style="margin:0 0 4px"><h2 style="margin:0">What you decide</h2><span class="grow"></span>
+        ${S.proposed.length ? `<button class="btn small" data-act="approveall">Approve all ${S.proposed.length}</button>` : ''}</div>
+      <p class="small dim" style="margin:0 0 8px">Approving drafts a message and the partner's link. Nothing is sent: you send it yourself.</p>
+      ${checks ? `<p class="small" style="margin:0 0 6px"><b>Accepted: check Primarius before the food leaves</b></p>${checks}` : ''}
+      ${queue.length ? `<p class="small" style="margin:0 0 6px"><b>Proposed offers (${queue.length})</b> · the one that runs out first is on top</p>${queue.map(card).join('')}` : '<p class="dim">Nothing left to propose.</p>'}
+    </div></div>`;
+}
+
+function viewIncoming() {
+  const r = note.read;
+  const cats = S.categories.map(c => `<option value="${esc(c.category)}|${esc(c.storage)}" ${r && r.category === c.category && r.storage === c.storage ? 'selected' : ''}>${esc(c.category)} (${esc(c.storage.toLowerCase())})</option>`).join('');
+  const list = S.incoming.map(p => `<tr><td>${useBy(p)}</td><td><b>${esc(p.item)}</b><div class="small dim">${esc(p.id)} · ${esc(p.source)} · ${esc(p.location)}</div></td>
+    <td>${esc(p.storage)}</td><td class="n">${n(p.free)}</td><td><button class="btn quiet small" data-act="delincoming" data-id="${esc(p.id)}">Remove</button></td></tr>`).join('');
+  const trucks = S.trucks.map(t => `<div class="card">
+      <div class="head"><h3>${esc(t.driver)}'s truck</h3><span class="dim">store pickups, ${esc(t.when)} · ${t.stores} stores${t.skipped ? `, ${t.skipped} skipped` : ''}${t.extra_bread ? ` · extra bread noted at ${t.extra_bread}` : ''}</span>
+        <span class="grow"></span>${t.rolled_in ? `<span class="chip good">Rolled in at ${esc(t.rolled_in)}</span>` : '<span class="chip blue">On the road</span>'}</div>
+      <table><tr><th>Usually on it</th><th class="n">About</th><th>Good for</th><th></th></tr>
+        ${t.load.map(x => `<tr><td>${esc(x.category)} <span class="dim">(${esc(x.storage.toLowerCase())})</span></td><td class="n">${n(x.lbs)} lb · ${n(x.cases)} cases</td>
+          <td>${x.days_left} days</td><td class="small">${x.decide_now ? '<b>Decide when it rolls in</b>' : '<span class="dim">Enough time for the ordering portal</span>'}</td></tr>`).join('')}</table>
+      <p class="small dim" style="margin:0 0 8px">What the same stores gave on the same weekday last week. The sheet gives no time for store pickups, only "${esc(t.when)}".</p>
+      ${t.rolled_in ? '' : `<button class="btn" data-act="rollin" data-id="${esc(t.driver)}">The truck has rolled in (${esc(S.plan_time)})</button>`}</div>`).join('');
+  const landed = S.pallets.filter(p => p.incoming).map(p => `<tr><td>${useBy(p)}</td><td><b>${esc(p.item)}</b><div class="small dim">${n(p.free)} cases · ${n(p.lbs)} lb · ${esc(p.location)}</div></td>
+    <td>${p.going.map(g => `<p class="going"><b>${esc(g.partner_id)}</b> · ${n(g.cases)} cases <span class="chip ${STATE[g.state][0]}">${STATE[g.state][1]}</span></p>`).join('')}
+        ${p.unplaced ? `<p class="going"><span class="chip crit">No home yet</span> ${n(p.unplaced.cases)} cases</p><div class="small dim">${esc(p.unplaced.reason)}</div>` : ''}</td></tr>`).join('');
+  return `<div class="cols"><div>
+      <h2>Retail trucks due today</h2>
+      <p class="dim">The coordinator decides as each truck comes back with store food. Set "Time now" to when it arrives, then roll it in: the short-life food joins the plan at once, and only trips that leave after it arrived can carry it.</p>
+      ${trucks || '<p class="dim">No store pickups on today\'s delivery sheet.</p>'}
+    </div><div>
+      <h2>Off the trucks: where it can go</h2>
+      ${landed ? `<div class="box"><table><tr><th>Use by</th><th>Food</th><th>Where it can go</th></tr>${landed}</table></div>
+        <p class="small dim">Approve the offers on the "Plan and offers" tab. Trucks start moving at ${esc(S.trucks_start)} and take ${S.settings.load_minutes} minutes to load, so food for tomorrow's routes has to be staged before then.</p>`
+        : '<p class="dim">Nothing has rolled in yet.</p>'}
+    </div></div>
+    <div class="cols" style="margin-top:18px"><div class="card">
+      <h2>Orders rolling in</h2>
+      <p class="dim">Every order is a trip that food can ride. The export has <b>${S.orders_ahead.all} orders</b> in the next ${S.days.length - 1} days: ${S.orders_ahead.pickups} pickups and ${S.orders_ahead.deliveries} deliveries.
+        ${S.orders_ahead.open} are not yet released, so adding to them is easy. When a new export lands in the data folder, the app reads it and redoes the plan on its own. Between exports, record an order here as it comes in.</p>
+      <div class="form">
+        <div><label>Partner</label><select data-o="partner_id"><option value="">Choose…</option>${S.partner_ids.map(p => `<option ${order.partner_id === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select></div>
+        <div><label>How</label><select data-o="kind"><option value="pickup" ${order.kind === 'pickup' ? 'selected' : ''}>Partner collects at the dock</option><option value="delivery" ${order.kind === 'delivery' ? 'selected' : ''}>Food bank truck delivers</option></select></div>
+        <div><label>Day</label><select data-o="day">${S.days.map(d => `<option value="${d.offset}" ${Number(order.day) === d.offset ? 'selected' : ''}>${esc(d.label)}</option>`).join('')}</select></div>
+        <div><label>Time</label><input type="time" data-o="time" value="${esc(order.time)}"></div>
+      </div>
+      <button class="btn" data-act="addorder">Add the order and redo the plan</button>
+      ${S.new_orders.length ? `<table style="margin-top:10px"><tr><th>Recorded today</th><th>How</th><th>When</th><th></th></tr>${S.new_orders.map(o => `<tr><td><b>${esc(o.partner_id)}</b></td>
+        <td>${o.kind === 'pickup' ? 'collects at the dock' : 'truck delivers'}</td><td>${esc(o.day)} ${esc(o.time)}</td>
+        <td><button class="btn quiet small" data-act="delorder" data-id="${esc(o.id)}">Remove</button></td></tr>`).join('')}</table>` : ''}
+    </div><div>
+      <h2>What changed</h2>
+      ${S.log.length ? `<ul class="log">${S.log.slice(0, 8).map(e => `<li><span class="dim">${esc(e.at)}</span> ${esc(e.text)}</li>`).join('')}</ul>` : '<p class="dim">Each truck, order and answer is recorded here with what it did to the plan.</p>'}
+    </div></div>
+    <div class="cols" style="margin-top:18px"><div class="card">
+      <h2>Something else on its way</h2>
+      <p class="dim">Primarius is exported at most twice a day, so food that arrives after the morning export is invisible until the afternoon. Paste the driver's note or type what you know, and it joins today's plan now.</p>
+      <textarea id="note" placeholder="Driver E at S-11: extra bread today, about 12 trays, back at the dock by 1 pm">${esc(note.text)}</textarea>
+      <div class="row"><button class="btn" data-act="readnote">Read the note</button>
+        <span class="small dim">${S.claude.on ? 'Claude reads it.' : 'Claude is off, so keyword rules read it. ' + esc(S.claude.why)}</span></div>
+      ${r ? `<p class="small" style="margin-top:12px"><span class="chip ${r.read_by === 'Claude' ? 'good' : ''}">Read by ${r.read_by === 'Claude' ? 'Claude' : 'keyword rules'}</span>
+          ${r.unclear ? ' ' + esc(r.unclear) : ''}</p>
+        <div class="form">
+          <div><label>Food</label><input data-f="item" value="${esc(r.item)}"></div>
+          <div><label>Category and storage</label><select data-f="catstore">${cats}</select></div>
+          <div><label>Cases</label><input data-f="cases" type="number" min="0" value="${esc(r.cases)}"></div>
+          <div><label>Pounds per case</label><input data-f="lbs_per_case" type="number" min="0" step="0.1" value="${esc(r.lbs_per_case)}"></div>
+          <div><label>Days it is still good (0 is today only)</label><input data-f="days_left" type="number" min="0" max="2" value="${esc(r.days_left)}"></div>
+          <div><label>Reaches the dock at</label><input data-f="arrives" type="time" value="${esc(r.arrives)}"></div>
+          <div><label>From store</label><input data-f="from_store" value="${esc(r.from_store)}"></div>
+        </div>
+        <button class="btn" data-act="addincoming">Add it to today's plan</button>` : ''}
+    </div><div>
+      <h2>Reported today (${S.incoming.length})</h2>
+      ${list ? `<div class="box"><table><tr><th>Use by</th><th>Food</th><th>Storage</th><th class="n">Cases</th><th></th></tr>${list}</table></div>
+        <p class="small dim">When the next Primarius export shows these pallets, remove them here so they are not counted twice.</p>` : '<p class="dim">Nothing reported yet.</p>'}
+    </div></div>`;
+}
+
+function viewSheet() {
+  const rows = S.sheet.map(r => `<tr><td><b>${esc(r.partner_id)}</b><div class="small dim">${esc(r.label)}</div></td><td class="small">${esc(r.how)}${r.note ? `<br><b>Partner's note:</b> ${esc(r.note)}` : ''}</td>
+    <td>${esc(r.pallet_id)}</td><td>${esc(r.location)}</td><td>${esc(r.item)} <span class="dim">(${esc(r.storage.toLowerCase())})</span></td><td class="n"><b>${n(r.cases)}</b></td>
+    <td>${r.checked ? '<span class="chip good">Checked in Primarius</span>' : '<span class="chip warn">Accepted. Not checked yet</span>'}</td></tr>`).join('');
+  return `<div class="row" style="margin:0 0 10px"><h2 style="margin:0">Warehouse sheet · ${esc(S.today)}</h2><span class="grow"></span>
+      <button class="btn quiet small noprint" onclick="window.print()">Print</button></div>
+    ${rows ? `<div class="box"><table><tr><th>Partner</th><th>How it leaves</th><th>Pallet</th><th>Location</th><th>Food</th><th class="n">Cases</th><th>Staff check</th></tr>${rows}</table></div>`
+      : '<p class="dim">Food appears here once a partner accepts an offer. Warehouse leads work from the printed sheet.</p>'}`;
+}
+
+function viewLearned() {
+  const FILE = {yes: 'yes', 'call first': 'call first', no: 'no', unknown: 'nobody knows'};
+  const rows = S.learned.map(h => `<tr><td><b>${esc(h.partner_id)}</b><div class="small dim">${esc(h.type)} · ${esc(h.town)}</div></td><td>${FILE[h.on_file] || esc(h.on_file)}</td>
+    <td class="n">${h.offers}</td><td class="n">${n(h.offered_cases)}</td><td class="n">${n(h.accepted_cases)}</td><td class="n">${h.declined}</td><td class="n">${h.no_reply}</td><td class="n">${h.waiting}</td></tr>`).join('');
+  return `<div class="cols"><div>
+      <h2>What each partner did with a same-day offer</h2>
+      <p class="dim">Today this lives in staff members' heads. The partner list says "nobody knows" for many partners; each row here is something the food bank now knows.</p>
+      ${rows ? `<div class="box"><table><tr><th>Partner</th><th>Same-day offers, on file</th><th class="n">Offers</th><th class="n">Cases offered</th><th class="n">Cases accepted</th><th class="n">Declined</th><th class="n">No reply</th><th class="n">Waiting</th></tr>${rows}</table></div>`
+        : '<p class="dim">Nothing yet. It fills in as offers are answered.</p>'}
+    </div><div><h2>Today's record</h2>
+      ${S.log.length ? `<ul class="log">${S.log.map(e => `<li><span class="dim">${esc(e.at)}</span> ${esc(e.text)}</li>`).join('')}</ul>` : '<p class="dim">No activity yet.</p>'}
+    </div></div>`;
+}
+
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-tab],[data-act]');
+  if (!t) return;
+  if (t.dataset.tab) { tab = t.dataset.tab; history.replaceState(null, '', '#' + tab); return render(); }
+  const act = t.dataset.act, id = t.dataset.id;
+  busy = true;
+  try {
+    if (act === 'approve') await api('/api/offers', {partner_id: id});
+    else if (act === 'approveall') { for (const o of S.proposed) await api('/api/offers', {partner_id: o.partner_id}); }
+    else if (['confirm', 'expire', 'cancel'].includes(act)) await api(`/api/offers/${id}/${act}`, {});
+    else if (act === 'replytoggle') { replyOpen[id] = !replyOpen[id]; return render(); }
+    else if (act === 'reply') {
+      const text = document.querySelector(`[data-reply="${id}"]`).value;
+      if (!text.trim()) return;
+      t.disabled = true; t.textContent = 'Reading…';
+      await api(`/api/offers/${id}/reply`, {text});
+      replyOpen[id] = false;
+    }
+    else if (act === 'copy') {
+      const text = document.querySelector(`[data-msg="${id}"]`).value;
+      await navigator.clipboard.writeText(text).catch(() => {});
+      t.textContent = 'Copied'; return;
+    }
+    else if (act === 'readnote') {
+      note.text = $('#note').value;
+      if (!note.text.trim()) return;
+      t.disabled = true; t.textContent = 'Reading…';
+      note.read = await api('/api/intake/parse', {text: note.text});
+      return render();
+    }
+    else if (act === 'addincoming') {
+      await api('/api/incoming', note.read);
+      note = {text: '', read: null};
+    }
+    else if (act === 'delincoming') await api(`/api/incoming/${id}/delete`, {});
+    else if (act === 'rollin') await api(`/api/trucks/${encodeURIComponent(id)}/in`, {});
+    else if (act === 'addorder') { if (!order.partner_id) return; await api('/api/orders', order); order.partner_id = ''; }
+    else if (act === 'delorder') await api(`/api/orders/${id}/delete`, {});
+    else if (act === 'undodate') await api(`/api/pallets/${id}/date`, {days_left: 'reset'});
+    else if (act === 'manual') {
+      const cases = prompt('How many cases did staff place another way?', t.dataset.free);
+      if (!cases) return;
+      const how = prompt('Where did it go? For example: phone call to P-012, mobile market, Houston Food Bank', 'phone call');
+      if (how === null) return;
+      await api(`/api/pallets/${id}/manual`, {cases, how});
+    }
+    else if (act === 'reset') { if (!confirm('Clear today\'s offers, replies and reported food?')) return; await api('/api/reset', {}); replyOpen = {}; }
+    await refresh(true);
+  } finally { busy = false; }
+});
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.id === 'note') note.text = t.value;
+  if (t.dataset.f && note.read) {
+    if (t.dataset.f === 'catstore') [note.read.category, note.read.storage] = t.value.split('|');
+    else note.read[t.dataset.f] = t.value;
+  }
+  if (t.dataset.setting) $('#lbv').textContent = t.value + ' lb';
+  if (t.dataset.o) order[t.dataset.o] = t.value;
+});
+document.addEventListener('change', async e => {
+  const t = e.target;
+  if (t.dataset.setting) { await api('/api/settings', {[t.dataset.setting]: t.value}); t.blur(); await refresh(true); }
+  if (t.dataset.msg) await api(`/api/offers/${t.dataset.msg}/message`, {message: t.value});
+  if (t.dataset.date && t.value !== '') { await api(`/api/pallets/${t.dataset.date}/date`, {days_left: t.value}); t.blur(); await refresh(true); }
+  if (t.dataset.check) { await api('/api/settings', {[t.dataset.check]: t.checked}); t.blur(); await refresh(true); }
+  if (t.id === 'now' && t.value) { await api('/api/settings', {plan_time: t.value}); t.blur(); await refresh(true); }
+});
+refresh(true);
+</script>
+</body>
+</html>

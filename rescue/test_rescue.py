@@ -1,0 +1,308 @@
+"""Checks on the rescue plan and the offer flow. Run:  python3 rescue/test_rescue.py"""
+import tempfile
+import unittest
+from pathlib import Path
+
+import claude_help
+import engine
+from app import App
+
+DATA = Path(__file__).resolve().parent.parent / "data"
+
+
+class Plan(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.world = engine.load(DATA)
+        cls.plan = engine.plan(cls.world, dict(engine.DEFAULTS))
+
+    def test_urgent_food_matches_the_export(self):
+        # These two figures follow shelf_life.csv. They change when the food bank puts in its own table.
+        move = self.plan["move"]
+        self.assertEqual(len(move), 20)
+        self.assertEqual(sum(p["free"] for p in move), 614)
+        self.assertTrue(all(0 <= p["days_left"] <= 2 for p in move))
+        self.assertTrue(all(p["days_left"] < 0 for p in self.plan["past"]), "past-date food is never offered")
+
+    def test_the_cutoff_is_the_system_date_plus_the_category_shelf_life(self):
+        today, shelf = self.world["today"], self.world["shelf_life"]
+        ruled = [p for p in self.world["pallets"] if p["basis"] == engine.RULE_BASIS]
+        self.assertTrue(ruled)
+        for p in ruled:
+            entered = engine.date.fromisoformat(p[engine.SYSTEM_DATE])
+            self.assertEqual(p["days_left"], (entered - today).days + shelf[(p["category"], p["storage"])])
+        for p in self.world["pallets"]:
+            if p["label_date"]:
+                self.assertEqual(p["days_left"], (engine.date.fromisoformat(p["label_date"]) - today).days)
+        late = self.plan["past"][0]
+        again = engine.plan(self.world, dict(engine.DEFAULTS), dates={late["id"]: 1})
+        self.assertIn(late["id"], [p["id"] for p in again["past"]], "a staff look never brings back a past-cutoff pallet")
+        self.assertNotIn(late["id"], [p["id"] for p in again["move"]])
+
+    def test_no_pallet_is_promised_twice(self):
+        free = {p["id"]: p["free"] for p in self.plan["move"]}
+        used = {}
+        for o in self.plan["offers"]:
+            for ln in o["lines"]:
+                used[ln["pallet_id"]] = used.get(ln["pallet_id"], 0) + ln["cases"]
+        self.assertTrue(all(used[k] <= free[k] for k in used))
+
+    def test_every_line_fits_the_partner(self):
+        by_id = {p["id"]: p for p in self.plan["move"]}
+        for o in self.plan["offers"]:
+            pv = self.plan["view"][o["partner_id"]]
+            self.assertNotEqual(pv["same_day"], "no")
+            self.assertLessEqual(o["lbs"], pv["cap_all"] + 1, "never above 20 lb per household")
+            for ln in o["lines"]:
+                p = by_id[ln["pallet_id"]]
+                self.assertFalse(p["storage"] == "Refrigerated" and not pv["cooler"])
+                self.assertFalse(p["storage"] == "Frozen" and not pv["freezer"])
+                last = self.world["today"].toordinal() + p["days_left"]
+                self.assertTrue(any(d["date"].toordinal() <= last for d in pv["upcoming"]), "handed out in time")
+
+    def test_the_plan_keeps_whichever_method_places_more(self):
+        for lb in (5, 10, 15):
+            s = dict(engine.DEFAULTS, lb_per_household=lb, lb_max_per_household=lb, lb_per_item=min(6, lb))
+            p = engine.plan(self.world, s)
+            placed = sum(ln["cases"] for o in p["offers"] for ln in o["lines"])
+            self.assertEqual(placed, max(p["compare"]["joint_cases"], p["compare"]["single_cases"]))
+
+    def test_food_for_today_only_rides_trips_that_exist_and_lands_an_hour_early(self):
+        today, by_id = self.world["today"], {p["id"]: p for p in self.plan["move"]}
+        seen_today = False
+        for o in self.plan["offers"]:
+            pv = self.plan["view"][o["partner_id"]]
+            for ln in o["lines"]:
+                _, d, via = engine.fit(by_id[ln["pallet_id"]], pv, today, engine.DEFAULTS)
+                if d["date"] == today:
+                    seen_today = True
+                    # Staff, Dec 12: food bank trucks add no same-day trips; a partner's own extra trip can happen.
+                    self.assertIn(via["kind"], engine.PLANNED | {"extra"})
+                    if via["kind"] == "extra":
+                        self.assertTrue(pv["own_vehicle"], "only a partner with its own vehicle drives in")
+                    self.assertGreaterEqual(engine.minutes(d["start"]), via["arrives"] + 60)
+                elif via["kind"] == "nextday":
+                    self.assertTrue(pv["own_vehicle"], "only partners who collect at the dock")
+        self.assertTrue(seen_today)
+
+    def test_a_truck_run_that_has_left_takes_nothing_more(self):
+        today = self.world["today"]
+        def runs_used(now):
+            s = dict(engine.DEFAULTS, plan_time=now)
+            p = engine.plan(self.world, s)
+            by_id = {x["id"]: x for x in p["move"]}
+            out = []
+            for o in p["offers"]:
+                for ln in o["lines"]:
+                    _, d, via = engine.fit(by_id[ln["pallet_id"]], p["view"][o["partner_id"]], today, s)
+                    if via["kind"] == "delivery" and via["day"] == today:
+                        out.append(via["leaves"])
+            return out
+        morning = runs_used("07:00")
+        self.assertTrue(morning, "runs marked 8:00 or later can still take food at 7:00")
+        self.assertTrue(all(leaves >= 7 * 60 for leaves in morning), "the 7:00 runs loaded at 6:45 and are gone")
+        # After the last morning run, only the run moved to 1 PM is left.
+        self.assertTrue(all(leaves >= 12 * 60 for leaves in runs_used("12:00")))
+        self.assertEqual(runs_used("14:00"), [])
+
+    def test_partners_are_filled_to_15_lb_before_any_goes_to_20(self):
+        view = self.plan["view"]
+        over = [o for o in self.plan["offers"] if o["lbs"] > view[o["partner_id"]]["cap_aim"] + 1]
+        self.assertTrue(over, "with trips this scarce, some partners go above 15 lb")
+        relaxed = engine.plan(self.world, dict(engine.DEFAULTS, same_day_extra_trips=True, lb_max_per_household=20))
+        tight = engine.plan(self.world, dict(engine.DEFAULTS, same_day_extra_trips=True, lb_max_per_household=15))
+        placed = lambda p: sum(ln["cases"] for o in p["offers"] for ln in o["lines"])
+        self.assertGreaterEqual(placed(relaxed), placed(tight))
+
+    def test_farther_partners_take_longer(self):
+        view = self.plan["view"]
+        self.assertTrue(all(5 <= v["miles"] <= 48 for v in view.values()))
+        near, far = min(view.values(), key=lambda v: v["miles"]), max(view.values(), key=lambda v: v["miles"])
+        self.assertLess(near["travel"], far["travel"])
+
+    def test_switching_off_partner_drive_ins_leaves_only_planned_trips(self):
+        p = engine.plan(self.world, dict(engine.DEFAULTS, next_day_pickups=False, same_day_extra_trips=False))
+        self.assertTrue(p["offers"])
+        self.assertTrue(all(ln["via"] in engine.PLANNED for o in p["offers"] for ln in o["lines"]))
+
+    def test_food_arriving_at_1pm_never_goes_out_before_it_arrives(self):
+        bread = dict(self.plan["move"][0], id="IN-T", item_code="IN-BREAD", item="BREAD", storage="Dry",
+                     days_left=0, free=12, on_hand=12, promised=0, lb_case=20.0, incoming=True, at_dock=13 * 60)
+        placed = 0
+        for now in ("07:00", "10:00", "13:00"):
+            s = dict(engine.DEFAULTS, plan_time=now)
+            p = engine.plan(self.world, s, [bread])
+            for o in p["offers"]:
+                for ln in o["lines"]:
+                    if ln["pallet_id"] != "IN-T":
+                        continue
+                    placed += 1
+                    _, d, via = engine.fit(bread, p["view"][o["partner_id"]], self.world["today"], s)
+                    self.assertEqual(d["date"], self.world["today"])
+                    self.assertGreaterEqual(via["leaves"], 13 * 60, "never a trip that left before it arrived")
+                    self.assertGreaterEqual(engine.minutes(d["start"]), via["arrives"] + 60)
+        self.assertTrue(placed, "the afternoon market truck can still carry it")
+
+
+class Guideline(unittest.TestCase):
+    """Houston Food Bank's donation guideline, read from its PDF on Dec 12."""
+
+    def pallet(self, **kw):
+        return dict({"item": "X", "category": "Produce", "storage": "Dry", "basis": "label", "days_left": 0}, **kw)
+
+    def test_a_past_date_is_not_always_outside_the_guideline(self):
+        frozen = self.pallet(item="FROZEN MEALS ASST", category="Frozen prepared", storage="Frozen", days_left=-10)
+        self.assertEqual(engine.guideline(frozen)["status"], "inside")       # 9 months past
+        bread = self.pallet(item="BREAD ASST", category="Bakery", days_left=-2)
+        self.assertEqual(engine.guideline(bread)["status"], "inside")        # 2 days past
+        self.assertEqual(engine.guideline(dict(bread, days_left=-3))["status"], "outside")
+        cheese = self.pallet(item="TEFAP CHEESE LOAF 2#", category="Dairy", storage="Refrigerated", days_left=-11)
+        self.assertEqual(engine.guideline(cheese)["status"], "outside")      # 2 to 3 days before
+
+    def test_prepared_food_near_its_date_is_too_late_for_overflow(self):
+        deli = self.pallet(item="DELI MEALS ASST", category="Deli / prepared", storage="Refrigerated", days_left=2)
+        self.assertEqual(engine.guideline(deli)["status"], "outside")        # 4 to 6 days before
+
+    def test_no_rule_for_produce_and_no_verdict_without_a_label_date(self):
+        self.assertEqual(engine.guideline(self.pallet(item="BANANAS"))["status"], "none")
+        est = self.pallet(item="MILK 1/2 GAL", category="Dairy", storage="Refrigerated",
+                          basis="category shelf life (our estimate)", days_left=1)
+        self.assertEqual(engine.guideline(est)["status"], "no_date")
+
+
+class Offers(unittest.TestCase):
+    def setUp(self):
+        self.app = App(DATA, Path(tempfile.mkdtemp()) / "state.json")
+
+    def test_decline_frees_the_food_and_never_asks_that_partner_again(self):
+        first = self.app.view()["proposed"][0]
+        offer = self.app.approve(first["partner_id"], "http://x")
+        pallets = {ln["pallet_id"] for ln in offer["lines"]}
+        held = self.app.view()
+        self.assertFalse(any(o["partner_id"] == first["partner_id"] and
+                             pallets & {ln["pallet_id"] for ln in o["lines"]} for o in held["proposed"]))
+        self.app.respond(offer, [])  # decline everything
+        after = self.app.view()
+        self.assertEqual(self.app.find(offer["id"])["status"], "declined")
+        for o in after["proposed"]:
+            if o["partner_id"] == first["partner_id"]:
+                self.assertFalse(pallets & {ln["pallet_id"] for ln in o["lines"]})
+        total = sum(ln["cases"] for o in after["proposed"] for ln in o["lines"])
+        self.assertEqual(total + after["numbers"]["cases_by"]["none"], after["numbers"]["cases"],
+                         "every free case is planned or flagged")
+
+    def test_partial_accept_keeps_what_was_taken(self):
+        first = self.app.view()["proposed"][0]
+        offer = self.app.approve(first["partner_id"], "http://x")
+        ln = offer["lines"][0]
+        self.app.respond(offer, [{"pallet_id": ln["pallet_id"], "cases": 1}])
+        v = self.app.view()
+        self.assertEqual(v["numbers"]["cases_by"]["accepted"], 1)
+        self.assertTrue(self.app.set_status(self.app.find(offer["id"]), "confirmed"))
+        self.assertEqual(len(self.app.view()["sheet"]), 1)
+
+    def test_an_accepted_answer_can_change_until_the_answer_time_and_not_after(self):
+        first = self.app.view()["proposed"][0]
+        offer = self.app.approve(first["partner_id"], "http://x")
+        ln = offer["lines"][0]
+        self.app.respond(offer, [{"pallet_id": ln["pallet_id"], "cases": 1}])
+        room = self.app.room_to_change(offer)
+        self.assertIsNotNone(room, "before the answer time the partner may still change the answer")
+        most = room[ln["pallet_id"]]
+        self.assertTrue(1 <= most <= ln["cases"], "more only where food is still free, never above the offer")
+        self.assertTrue(self.app.respond(offer, [{"pallet_id": ln["pallet_id"], "cases": ln["cases"] + 50}]))
+        self.assertEqual(offer["lines"][0]["accepted"], most)
+        self.app.state["settings"]["plan_time"] = "23:59"
+        self.assertIsNone(self.app.room_to_change(offer), "after the answer time the answer is final")
+        self.assertFalse(self.app.respond(offer, []))
+        self.assertEqual(offer["lines"][0]["accepted"], most)
+
+    def test_an_answer_staff_have_checked_is_final(self):
+        first = self.app.view()["proposed"][0]
+        offer = self.app.approve(first["partner_id"], "http://x")
+        self.app.respond(offer, [{"pallet_id": ln["pallet_id"], "cases": ln["cases"]} for ln in offer["lines"]])
+        self.assertTrue(self.app.set_status(offer, "confirmed"))
+        self.assertIsNone(self.app.room_to_change(offer), "once staff have checked Primarius, the partner calls")
+        self.assertFalse(self.app.respond(offer, []))
+
+    def test_staff_can_correct_a_date_and_record_food_placed_by_phone(self):
+        v = self.app.view()
+        est = next(p for p in v["pallets"] if p["basis_kind"] == "estimate")
+        self.assertFalse(self.app.set_date(est["id"], 3), "the cutoff is hard: a date is never pushed out")
+        self.assertIn(est["id"], [p["id"] for p in self.app.view()["pallets"]])
+        self.assertTrue(self.app.set_date(est["id"], -1))  # staff looked: it is past its date, so it leaves the board
+        after = self.app.view()
+        self.assertNotIn(est["id"], [p["id"] for p in after["pallets"]])
+        self.assertEqual(after["numbers"]["cases"], v["numbers"]["cases"] - est["free"])
+        other = after["pallets"][0]
+        self.assertTrue(self.app.place_manually(other["id"], 5, "mobile market"))
+        self.assertEqual(self.app.view()["numbers"]["cases_by"]["manual"], 5)
+
+    def test_a_retail_truck_rolling_in_at_3pm_is_planned_onto_later_trips(self):
+        self.app.state["settings"]["plan_time"] = "15:00"
+        self.app.save()
+        self.assertTrue(self.app.roll_in("Driver E"))
+        self.assertFalse(self.app.roll_in("Driver E"), "a truck rolls in once")
+        v = self.app.view()
+        landed = [p for p in v["pallets"] if p["incoming"]]
+        self.assertTrue(landed)
+        self.assertTrue(all(p["days_left"] <= 5 for p in landed), "long-life food is left to the ordering portal")
+        self.assertTrue(any(p["going"] for p in landed))
+        pl = self.app.plan()
+        by_id = {p["id"]: p for p in pl["move"]}
+        for o in pl["offers"]:
+            for ln in o["lines"]:
+                if by_id[ln["pallet_id"]]["incoming"]:
+                    _, d, via = engine.fit(by_id[ln["pallet_id"]], pl["view"][o["partner_id"]],
+                                           self.app.world["today"], self.app.state["settings"])
+                    self.assertGreaterEqual(via["leaves"], 15 * 60, "only trips that leave after it rolled in")
+
+    def test_a_new_order_is_a_new_trip_and_the_plan_is_redone(self):
+        before = self.app.no_home()
+        with_trip = set(self.app.base_trips)
+        partner = next(p for p in sorted(self.app.plan()["view"]) if p not in with_trip
+                       and self.app.plan()["view"][p]["cooler"])
+        order = self.app.add_order(partner, "pickup", 0, "09:00")
+        self.assertIsNotNone(order)
+        trips = self.app.plan()["view"][partner]["trips"]
+        self.assertTrue(any(t["kind"] == "pickup" and t["leaves"] == 9 * 60 for t in trips))
+        self.assertLessEqual(self.app.no_home(), before, "a new trip never strands more food")
+        self.assertIsNone(self.app.add_order("P-999", "pickup", 0, "09:00"), "unknown partner")
+
+    def test_a_changed_export_is_picked_up_without_a_restart(self):
+        import os, shutil
+        folder = Path(tempfile.mkdtemp())
+        for name in App.FILES:
+            shutil.copy(DATA / name, folder / name)
+        app = App(folder, folder / "state.json")
+        total = app.view()["numbers"]["cases"]
+        rows = (folder / "p1_inventory_on_hand.csv").read_text().splitlines()
+        urgent_id = app.view()["pallets"][0]["id"]
+        kept = [r for r in rows if not r.startswith(urgent_id + ",")]
+        (folder / "p1_inventory_on_hand.csv").write_text("\n".join(kept) + "\n")
+        os.utime(folder / "p1_inventory_on_hand.csv", (1, 1))
+        self.assertLess(app.view()["numbers"]["cases"], total)
+
+    def test_incoming_food_joins_the_plan(self):
+        before = self.app.view()["numbers"]["cases"]
+        self.app.add_incoming({"item": "Bread racks", "category": "Bakery", "storage": "Dry", "cases": 12,
+                               "lbs_per_case": 20, "days_left": 1, "from_store": "S-11", "arrives": "13:00"})
+        self.assertEqual(self.app.view()["numbers"]["cases"], before + 12)
+
+    def test_incoming_food_never_outlasts_its_category_shelf_life(self):
+        life = self.app.world["shelf_life"][("Bakery", "Dry")]
+        p = self.app.add_incoming({"item": "Bread racks", "category": "Bakery", "storage": "Dry", "cases": 4,
+                                   "lbs_per_case": 20, "days_left": life + 30})
+        self.assertEqual(p["days_left"], life)
+
+    def test_free_text_is_read_without_claude(self):
+        note = claude_help._note_by_rules("S-11 extra bread, 12 trays, back by 1pm", self.app.world)
+        self.assertEqual((note["category"], note["cases"], note["from_store"], note["arrives"]),
+                         ("Bakery", 12, "S-11", "13:00"))
+        lines = [{"pallet_id": "A", "cases": 10, "item": "x", "storage": "Dry"}]
+        self.assertEqual(claude_help._reply_by_rules("sorry, can't today", lines)["lines"][0]["cases"], 0)
+        self.assertEqual(claude_help._reply_by_rules("we can take 4", lines)["lines"][0]["cases"], 4)
+
+
+if __name__ == "__main__":
+    unittest.main()
