@@ -19,16 +19,16 @@ With this, the coordinator opens one page after the morning export. The urgent p
 
 1. **What needs to move.** Reads the warehouse pallet export and lists pallets inside the planning window, counting only cases not already promised to an order. It explains the planning-date source and keeps pallets past that cutoff off the plan. A planning cutoff is never a food-safety determination.
 2. **Who can take it.** Matches every urgent pallet to partners who hand out food in time and have the right storage. Food for a distribution today only rides a trip that already exists: a partner's planned pickup at the dock, or a food bank truck already going there. It has to arrive an hour before the doors open, and travel time comes from how far the partner is from the warehouse. Food for tomorrow can also wait for the partner's own pickup tomorrow morning. All pallets are planned together, so a partner's limited room goes to the food that most needs it.
-3. **The offer.** Staff approve a proposed offer. The app drafts the message and a link. The partner opens the link and accepts all, accepts fewer cases, or declines. No account, no phone call. The page says how the food travels and how many pounds it is, so a partner who has to drive in knows that before saying yes. A partner who accepted can change the answer until the answer time, and take more only where food is still free. Once staff have checked Primarius the answer is final and the partner calls.
+3. **The offer.** Staff approve a proposed offer, choose a contact channel, send the reviewed draft outside ClaimFresh, then record that send. Only then does the reply window start. The partner opens the link and accepts all, accepts fewer cases, or declines. No account, no phone call. The page says how the food travels and how many pounds it is, so a partner who has to drive in knows that before saying yes. A partner who accepted can change the answer until the answer time, and take more only where food is still free. Once staff have checked Primarius the answer is final and the partner calls.
 4. **When someone says no.** Declined or leftover cases go straight back into the plan for other partners. No partner is asked twice in a day.
 5. **Trucks rolling in.** The coordinator decides as each retail truck comes back with store food. The app lists the store-pickup trucks due today and what the same stores usually give. When a truck rolls in, its short-life food joins the plan at once, and only trips that leave after it arrived can carry it: usually tomorrow's trucks, which have to be staged before they start moving at 6 AM. Staff can also paste a driver's note about anything else on its way.
 6. **Orders rolling in, and planning that keeps going.** Every partner order is a trip food can ride. When a new export lands in the data folder, the app reads it and redoes the plan without a restart. Between exports, staff record an order as it comes in, and the app says how many more cases found a home. "Follow the clock" keeps the time current, so truck runs drop out of the plan as they leave.
-7. **Warehouse sheet.** Print confirmed quantities in rack order, a separate loading checklist or a partner call list.
+7. **Warehouse sheet.** Print confirmed quantities in rack order, then record staged, collected or delivered, or an explained warehouse exception. Recorded pulls are excluded from later printouts. These local notes never alter Primarius, inventory or accepted quantities. A separate loading checklist and partner call list are also available.
 8. **What we have learned.** A running record of how each partner answered. The partner list says "nobody knows" for many partners' same-day capacity; each answer fills that in.
 
 Nothing is sent and nothing is written to Primarius. Staff approve each offer, send each message themselves, and check Primarius before food leaves.
 
-The [adaptive reply window spec](adaptive-offers.md) proposes how to expire unanswered offers and leave time to ask another partner. Expiry is currently manual.
+Reply windows are bounded by the scheduled handoff. When a window closes, the partner page no longer accepts a reply. Staff can release the hold or extend it after notifying the partner, only if the plan still permits it. [The adaptive reply window spec](adaptive-offers.md) gives the underlying timing policy.
 
 ## How to try it
 
@@ -42,9 +42,9 @@ You need Python 3. Nothing to install for the main app.
 
 1. Open **Loading checks** from **Today**. Start with committed cases. Check the actual label and condition and verify substitutions in Primarius. Initial the printed sheet. A staff date correction can shorten a cutoff. A frozen pallet without a recorded label date requires a corrected export before it can be offered.
 2. In **Inventory**, expand a product to see pallet details. The supplied export has no split flag. Select **Require whole pallet** only when staff confirm that handling restriction. A pallet with committed cases or insufficient partner capacity stays unplaced. Review existing holds before changing the rule.
-3. In **Today**, search by partner, food, pallet or rack. Review the trip, storage and proposed quantities. Approve the draft, then open **Message to send**. Email and text links open an unsent draft without a recipient. The reply link runs on this computer only.
-4. Open the partner page, select quantities and reply. For a whole pallet the partner can take all or none. After a partial acceptance, check where the balance went. Record pickup and receiving checks, verify Primarius, then confirm.
-5. Print the **Warehouse sheet**. Its **Call list** separates pending replies from drafts. Record any phone decisions in the app. The printed checkboxes and initials stay on paper.
+3. In **Today**, search by partner, food, pallet or rack. Review the trip, storage and proposed quantities. Expand **Order differences** when the add-on is linked to an order. Approve the draft, choose the contact channel, send it outside ClaimFresh, and click **I sent this offer** to start the shown reply window. The reply link runs on this computer only.
+4. Open the partner page, select quantities and reply. For a whole pallet the partner can take all or none. After a partial acceptance, check where the balance went. Record pickup and receiving checks, verify Primarius, then confirm. A late reply is rejected. Staff can release the hold or, after notifying the partner, extend a feasible deadline.
+5. Print the **Warehouse sheet**. Its **Call list** separates overdue replies, pending replies and drafts. Record any phone decisions in the app. After a pull, save a staged, completed or exception outcome. Completed or otherwise recorded rows stay off a reprint to prevent duplicate pulling.
 
 ### Refresh the exports
 
@@ -70,7 +70,7 @@ Open **Tools → Morning summary → Distribution gaps** to find food whose last
 
 **Order comments** matches bread, milk and produce requests in English or Spanish. Clear the matches filter to see other comments. A confirmed order, placeholder or warehouse addition calls for checking the original order. A blank line result leaves the outcome unknown. Freezer restrictions in the loaded order comments exclude frozen proposals for that partner until the source is reviewed and corrected.
 
-**Download decisions** includes a blank row per proposed pallet and records of previous decisions. Keep IDs and offered counts intact. For each partner, fill every proposed row with the same status and initials in `read_by`. For `accepted`, enter accepted cases per line, including zero for declined items. Use `declined` if the partner takes nothing. Use `confirmed` only after staff have verified transport and receiving and entered 1 in both check columns. Leave untouched proposals blank. **Load decisions** previews changes and skips existing or mismatched offers. Review skipped rows manually.
+**Download decisions** includes a blank row per proposed pallet and records of previous decisions. Keep IDs and offered counts intact. For each partner, fill every proposed row with the same status and initials in `read_by`. For `accepted`, enter accepted cases per line, including zero for declined items. Use `declined` if the partner takes nothing. Use `confirmed` only after staff have verified transport and receiving and entered 1 in both check columns. Every status after `draft` also needs its actual `sent_channel` and the shown `respond_by` deadline. Leave untouched proposals blank. **Load decisions** previews changes and skips existing or mismatched offers. Review skipped rows manually.
 
 **Offline desk** works from a saved HTML file. It stores changes in that browser when storage is available. Export the decisions CSV before closing or moving computers. Import it on the same plan. Keep a copy until the shared desk shows the saved decisions. See [shared server setup](HOSTING.md) for sign-in and storage.
 
@@ -124,13 +124,13 @@ With an API key, **Summarize with Claude** sends the selected order comment and 
 
 - Reads the exports and ranks urgent pallets, net of cases already on orders.
 - Plans all pallets together under each partner's limits, and shows how that compares with placing one pallet at a time.
-- The full offer loop: approve, draft, partner answers, plan redone, staff confirm, warehouse sheet.
+- The full offer loop: approve, staff-recorded send, deadline-bound partner answer, plan redone, staff confirmation, warehouse outcome.
 - Incoming food reported by staff joins the plan.
 - Automated checks cover the planner, offers, scenario comparisons, review of pasted replies, stale answers and the optional SDK request using a simulated response.
 
 **Faked or stubbed for the demo:**
 
-- **Staff send messages.** Partner links open on the same computer by default. External access requires an approved host.
+- **Staff send messages.** ClaimFresh records the channel and deadline but does not send or prove delivery. Partner links open on the same computer by default. External access requires an approved host.
 - **Claude is optional.** Automated tests exercise the SDK with a simulated response. Verify the server’s key with a planning question before a pilot.
 - **The per-item limit is our assumption:** at most 6 lb of any one item per household. Storage on file and the 20 lb ceiling are firm.
 - **Miles are estimated.** The sample has no distances. `zip_miles.csv` holds our estimate of road miles from the warehouse (1 Food for Life Way, Conroe 77385) to each ZIP code, from 5 to 42 miles. Staff told us the real range is 5 to 48. Staff should correct the file.
@@ -191,7 +191,7 @@ An inspected pallet can receive an earlier cutoff. For a range such as four to s
 
 Both pages use the Civic Console design in `../design/` (rules in `design/README.md`). The server hands out that folder's stylesheet and pictograms at `/design/`, so run the app from this repo with the `design/` folder beside `rescue/`. Pictograms are OpenMoji, CC BY-SA 4.0, credited at the foot of each page. The staff page puts what is happening on the left and what the coordinator decides on the right, with offers ordered by the last time a decision can still work. The timeline from the design mockup is not built.
 
-The partner's page has an English and Spanish switch. The Spanish has not been checked by food bank staff and says so on the page; food names stay in English. The page shows a call button when the coordinator's office line is set: `RESCUE_COORDINATOR_PHONE="..." python3 rescue/app.py`. Without it the page shows a sentence and no number.
+The partner's page has an English and Spanish switch. Staff can also switch the coordinator desk language. These translations have not been checked by food bank staff, and food names and staff-entered notes stay in their original language. The page shows a call button when the coordinator's office line is set: `RESCUE_COORDINATOR_PHONE="..." python3 rescue/app.py`. Without it the page shows a sentence and no number.
 
 Claude helped build the tool and can interpret a driver's note, a pasted reply or a coordinator's question. For plan questions, `advisor.py` validates the chosen operation and `scenarios.py` computes the answer using the local planner. The model has no write operations.
 

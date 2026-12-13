@@ -10,17 +10,17 @@ const record=o=>changes[o.id]||{status:o.status,qty:o.lines.map(l=>l.accepted??l
 const print='<button class="push noprint" data-print>Print</button>';
 function offers(){
  const o=D.offers[index];if(!o)return '<p>No offers in this snapshot.</p>';
- const r=record(o), saved=!!changes[o.id], editable=o.status==='draft', locked=saved||!editable;
+ const r=record(o), saved=!!changes[o.id], editable=!!o.offline_editable, locked=saved&&r.status!=='sent'||!editable;
  return `<div class="notice">${E(D.notice)} Use one desk for each partner. The snapshot cannot reserve cases on the server.</div>
  <div class="grid"><aside class="list"><input type="search" id="filter" placeholder="Search food, partner or rack" aria-label="Filter offers">
  ${D.offers.map((v,i)=>`<button data-offer="${i}" class="${index===i?'on':''}"><b>${E(v.partner_id)}</b> · ${E(v.town)}<br>${E(record(v).status)}</button>`).join('')}</aside>
- <section class="card"><h2>${E(o.partner_id)} · ${E(r.status)}</h2><p>${E(o.trip)} · Reply by ${E(o.respond_by)}</p>
+ <section class="card"><h2>${E(o.partner_id)} · ${E(r.status)}</h2><p>${E(o.trip)}${o.respond_by?' · Reply by '+E(o.respond_by):''}</p>
  <details><summary>Why this partner?</summary>${o.why.map(E).join('<br>')}</details>
  <form id="reply"><table><thead><tr><th>Food and pallet</th><th>Offered</th><th>Accepted</th></tr></thead><tbody>
  ${o.lines.map((l,i)=>`<tr><td>${E(l.item)}<br>${E(l.pallet_id)} · ${E(l.storage)} · ${E(l.use_by)}${l.can_split===false?' · whole pallet':''}</td><td>${l.cases}</td>
  <td><input aria-label="Cases for ${E(l.pallet_id)}" type="number" style="width:80px" required min="0" max="${l.cases}" step="${l.can_split===false?l.cases:1}" value="${r.qty[i]}" ${locked?'readonly':''}></td></tr>`).join('')}</tbody></table>
- ${!locked?'<p>Record only a reply received from the partner.</p><button type="button" data-pass>Decline all</button> <button class="primary">Save reply</button>':''}</form>
- ${!editable?'<p>Already recorded on the shared desk. Make changes there.</p>':saved?`<p>${r.qty.reduce((a,b)=>a+b,0)} cases accepted</p>
+ ${editable&&r.status==='draft'?'<p>Send this draft outside ClaimFresh, then record that staff sent it before entering a reply.</p><button type="button" data-sent class="primary">Record manual send</button>':!locked?'<p>Record only a reply received from the partner.</p><button type="button" data-pass>Decline all</button> <button class="primary">Save reply</button>':''}</form>
+ ${!editable?'<p>Current shared offer. Record changes on the shared desk.</p>':saved&&r.status!=='sent'?`<p>${r.qty.reduce((a,b)=>a+b,0)} cases accepted</p>
  ${r.status==='confirmed'?'<button data-undo>Undo approval</button>':`<button data-clear>Clear reply</button> ${r.status==='accepted'?'<p><label><input type="checkbox" id="verified"> I verified condition, transport, receiving space and Primarius.</label></p><button data-approve class="primary" disabled>Approve for pull sheet</button>':''}`}`:''}
  <details><summary>Review draft</summary><p class="draft">${E(o.message||'See the original message on the shared desk.')}</p></details></section></div>`;
 }
@@ -37,12 +37,14 @@ function table(title,columns,rows){
  return `<div class="card"><div class="row"><h2>${title} · ${E(D.title_day)}</h2>${print}</div><table><thead><tr>${columns.map(h=>'<th>'+h+'</th>').join('')}</tr></thead><tbody>${rows.map(row=>'<tr>'+row.map(v=>'<td>'+E(v)+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`;
 }
 function csv(){
- const head='record_type,plan_id,plan_day,transfer_id,partner_id,status,pallet_id,offered_cases,accepted_cases,transport_confirmed,receiving_confirmed,note,read_by';
+ const head='record_type,plan_id,plan_day,transfer_id,partner_id,status,pallet_id,offered_cases,accepted_cases,transport_confirmed,receiving_confirmed,sent_channel,respond_by,note,read_by';
  const rows=[['meta',D.plan_id,D.day,...Array(10).fill('')]];
  D.offers.forEach(o=>{
-   const r=changes[o.id];if(!r||o.status!=='draft')return;
+   const r=changes[o.id];if(!r||!o.offline_editable)return;
    const checked=Number(r.status==='confirmed');
-   o.lines.forEach((l,i)=>rows.push(['line',D.plan_id,D.day,o.id,o.partner_id,r.status,l.pallet_id,l.cases,r.qty[i],checked,checked,'','Offline desk']));
+   const sent=r.status==='draft'?'': 'other';
+   const deadline=r.status==='draft'?'':o.respond_by;
+   o.lines.forEach((l,i)=>rows.push(['line',D.plan_id,D.day,o.id,o.partner_id,r.status,l.pallet_id,l.cases,r.status==='sent'?'':r.qty[i],checked,checked,sent,deadline,'','Offline desk']));
  });
  return head+'\n'+rows.map(row=>row.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\n')+'\n';
 }
@@ -60,7 +62,7 @@ function render(){
  });
  if($('#verified'))$('#verified').onchange=e=>$('[data-approve]').disabled=!e.target.checked;
  if($('#reply'))$('#reply').onsubmit=e=>{
-   e.preventDefault();const o=D.offers[index];if(o.status!=='draft'||changes[o.id])return;
+   e.preventDefault();const o=D.offers[index];if(!o.offline_editable||changes[o.id]?.status!=='sent')return;
    const qty=[...e.target.querySelectorAll('input')].map(i=>i.valueAsNumber);
    changes[o.id]={qty,status:qty.some(Boolean)?'accepted':'declined'};save();
  };
@@ -71,6 +73,7 @@ document.addEventListener('click',e=>{
  if(b.dataset.page){page=b.dataset.page;render()}
  else if(b.hasAttribute('data-offer')){index=Number(b.dataset.offer);render()}
  else if(b.hasAttribute('data-print'))window.print();
+ else if(b.hasAttribute('data-sent')&&o.offline_editable&&o.status==='draft'&&!changes[o.id]){changes[o.id]={qty:o.lines.map(l=>l.accepted??l.cases),status:'sent'};save()}
  else if(b.hasAttribute('data-pass'))document.querySelectorAll('#reply input').forEach(i=>i.value=0);
  else if(b.hasAttribute('data-approve')&&$('#verified').checked){changes[o.id].status='confirmed';save()}
  else if(b.hasAttribute('data-undo')){changes[o.id].status='accepted';save()}

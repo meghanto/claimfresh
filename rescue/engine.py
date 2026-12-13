@@ -872,7 +872,14 @@ def plan(world, settings, extra=(), held=(), blocked=frozenset(), asked=frozense
                f"to about {d['households']} households", trip["text"],
                f"About {pv['miles']:.0f} miles from the warehouse, {pv['travel']} minutes"]
         leaving = [ln["via"]["leaves"] for ln in lns if ln["via"]["kind"] in PLANNED and ln["via"]["day"] == today]
-        answer_by = max(now, min([now + settings["answer_minutes"]] + leaving))
+        # An extra pickup needs time for a round trip, loading and the handoff.
+        for ln in lns:
+            if ln["via"]["kind"] == "extra":
+                event = ln["dist"]
+                start = (event["date"] - today).days * 1440 + (minutes(event["start"]) or 0)
+                leaving.append(start - settings["drop_lead_minutes"] - settings["load_minutes"] - 2 * pv["travel"])
+        latest_reply = min([1439] + leaving)
+        answer_by = max(now, min(now + settings["answer_minutes"], latest_reply))
         needs = sorted({by_id[ln["pallet_id"]]["storage"] for ln in lns} & COLD)
         if needs:
             why.append("Has a " + " and a ".join("cooler" if s == "Refrigerated" else "freezer" for s in needs))
@@ -880,6 +887,7 @@ def plan(world, settings, extra=(), held=(), blocked=frozenset(), asked=frozense
                     "unknown": "Nobody knows yet if it takes same-day offers, so this offer finds out"}[pv["same_day"]])
         offers.append({
             "partner_id": pid, "locked": pid in pinned, "label": pv["label"], "type": pv["type"], "town": pv["town"], "zip": pv["zip"],
+            "latest_reply": latest_reply,
             "trip": {"kind": trip["kind"], "text": trip["text"],
                      "order": trip.get("order") if all(ln["via"].get("order") == trip.get("order")
                                                        for ln in lns) else None}, "why": why,

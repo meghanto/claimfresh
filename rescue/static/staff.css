@@ -9,6 +9,11 @@
 #staff-initials{width:100px}
 #save-status{position:fixed;bottom:18px;left:18px;max-width:min(460px,90vw);z-index:80;background:var(--good);color:white;border:2px solid white;padding:10px 14px;border-radius:10px;box-shadow:0 4px 16px #0002}
 #save-status.attention{background:#873411}
+#edit-history:not([hidden]){position:fixed;z-index:81;bottom:16px;right:16px;display:flex;align-items:center;background:#173c34;color:white;border-radius:9px;padding:4px;box-shadow:0 3px 12px #122a2226;font-size:14px}
+#edit-history span:not(:empty){padding:0 10px;text-transform:capitalize}
+#edit-history button{font:inherit;font-weight:600;color:white;background:transparent;border:0;cursor:pointer;padding:7px 10px;border-radius:6px}
+#edit-history button:hover,#edit-history button:focus-visible{background:#ffffff26}
+@media print{#edit-history{display:none!important}}
 #worktop{gap:10px;flex-wrap:wrap}
 #worktop .cf-queue-tools{order:3}
 #worktop .cf-queue-tools input{width:100%}
@@ -18,3 +23,8 @@
 @media(min-width:1101px){#worktop h2{font-size:20px}#worktop .btn.small{padding-inline:9px}}
 @media(max-width:760px){header{flex-wrap:wrap}#worktop .cf-queue-tools{margin-left:0}#worktop .cf-queue-tools label{max-width:100%}header .btn.small{min-height:38px}}
 @media print{#save-status{display:none!important}.saving-decisions .ops{display:none}.saving-decisions:before{content:"Decisions are still saving. Print again when saved."}}
+.send-draft{background:#eef5f8;border:2px solid var(--edge);border-radius:10px;padding:10px 12px;margin-top:14px}
+.send-draft summary{color:var(--ink)}
+.send-draft .form{margin:10px 0 0}
+.send-draft .msg{min-height:170px}
+#flow-info .send-draft .primary{width:auto;margin-top:0}

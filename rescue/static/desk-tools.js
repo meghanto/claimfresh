@@ -44,7 +44,7 @@
 
   function drilldown(kind) {
     const rows = rowsFor(kind);
-    const label = {available:'Available cases', proposed:'Proposed cases', offered:'Offers awaiting reply', accepted:'Accepted cases', unplaced:'Cases without a home', checks:'Loading checks'}[kind];
+    const label = {available:'Available cases', proposed:'Proposed cases', offered:'Drafts and unanswered offers', accepted:'Accepted cases', unplaced:'Cases without a home', checks:'Loading checks'}[kind];
     const table = rows.map(({pallet, cases, detail}) => `<tr data-drill-row>
       <td><b>${esc(pallet.id)}</b><div class="small dim">${esc(pallet.location || 'Location missing')}</div></td>
       <td><b>${esc(pallet.item)}</b><div class="small dim">${esc(pallet.storage || '')}</div></td>
@@ -88,7 +88,7 @@
       <section class="cf-summary-grid">
         ${metric('available','Available',S?.numbers?.cases || 0,'Free cases inside the planning window')}
         ${metric('proposed','Proposed',counts.proposed,'Awaiting staff review')}
-        ${metric('offered','Offered',counts.offered,'Waiting for a partner reply')}
+        ${metric('offered','Reserved',counts.offered,'Drafts and unanswered offers')}
         ${metric('accepted','Accepted',counts.accepted,'Includes confirmed placements')}
         ${metric('unplaced','No home yet',total(unplaced),'Needs staff follow-up')}
         ${metric('checks','Loading checks',total(checks),'Open-order and label checks')}

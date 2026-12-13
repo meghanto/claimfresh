@@ -124,7 +124,9 @@ const T = {
     confirmed: 'Confirmed by the food bank', setAside: c => `${c === 1 ? '1 case is' : n(c) + ' cases are'} set aside for you`,
     callToChange: 'To change it, call the Retail Sourcing Coordinator.',
     declined: 'Thanks for letting us know', declinedMore: 'We will offer this food to another partner. Nothing else changes for your order.',
-    expired: 'This offer has closed', expiredMore: 'The answer time has passed, so the food was offered to another partner.',
+    expired: 'This offer has closed', expiredMore: 'The food bank released the reserved cases.',
+    draft: 'The offer is being prepared', draftMore: 'You can reply here once the coordinator confirms the offer.',
+    overdue: 'The reply deadline has passed', overdueMore: 'Contact the food bank to check availability. If staff extend the deadline, this page will reopen.',
     cancelled: 'This offer was withdrawn', cancelledMore: 'The food bank took this offer back. Nothing else changes for your order.',
     call: 'Call the coordinator', callText: 'Questions? Call the Retail Sourcing Coordinator at the food bank.',
     bad: 'This offer link is not valid.', notSaved: 'That answer could not be saved. This is where the offer stands now.',
@@ -154,7 +156,9 @@ const T = {
     confirmed: 'Confirmado por el banco de alimentos', setAside: c => `${c === 1 ? '1 caja está apartada' : n(c) + ' cajas están apartadas'} para usted`,
     callToChange: 'Para cambiarlo, llame al Coordinador de Abastecimiento Minorista.',
     declined: 'Gracias por avisarnos', declinedMore: 'Ofreceremos esta comida a otro socio. Nada más cambia en su pedido.',
-    expired: 'Esta oferta ya cerró', expiredMore: 'Pasó la hora de respuesta, así que la comida se ofreció a otro socio.',
+    expired: 'Esta oferta ya cerró', expiredMore: 'El banco de alimentos liberó las cajas reservadas.',
+    draft: 'Se está preparando la oferta', draftMore: 'Podrá responder aquí cuando el coordinador confirme la oferta.',
+    overdue: 'Venció el plazo para responder', overdueMore: 'Consulte la disponibilidad con el banco de alimentos. Si se amplía el plazo, esta página se volverá a abrir.',
     cancelled: 'Esta oferta fue retirada', cancelledMore: 'El banco de alimentos retiró esta oferta. Nada más cambia en su pedido.',
     call: 'Llamar al coordinador', callText: '¿Preguntas? Llame al Coordinador de Abastecimiento Minorista del banco de alimentos.',
     bad: 'Este enlace de oferta no es válido.', notSaved: 'No se pudo guardar esa respuesta. Así está la oferta ahora.',
@@ -245,7 +249,7 @@ function draw() {
       ${!done && !O.can_change ? `<p>${esc(s.callToChange)}</p>` : ''}
       ${callBlock()}`;
   } else {
-    const [pic, tint, title, more] = {declined: ['message', '', s.declined, s.declinedMore], expired: ['answer-by', 'yellow', s.expired, s.expiredMore]}[O.status]
+    const [pic, tint, title, more] = {draft:['message','',s.draft,s.draftMore], overdue:['answer-by','yellow',s.overdue,s.overdueMore], declined: ['message', '', s.declined, s.declinedMore], expired: ['answer-by', 'yellow', s.expired, s.expiredMore]}[O.status]
       || ['home', '', s.cancelled, s.cancelledMore];
     page.innerHTML = `${warn}${who}${closedPanel(pic, tint, title, more)}`;
   }
@@ -307,6 +311,20 @@ document.addEventListener('click', e => {
   }
 });
 load();
+// Preserve an in-progress reply when the server still has the same deadline.
+setInterval(async () => {
+  if (document.hidden || !O || !['sent','draft','overdue'].includes(O.status)) return;
+  const before = O;
+  try {
+    const response = await fetch('/api/offer/' + encodeURIComponent(token));
+    if (!response.ok) return;
+    const next = await response.json();
+    if (O !== before || (next.status === O.status && next.respond_by === O.respond_by)) return;
+    O = next;
+    problem = '';
+    draw();
+  } catch { /* The server always rechecks the deadline on submit. */ }
+}, 10000);
 </script>
 </body>
 </html>

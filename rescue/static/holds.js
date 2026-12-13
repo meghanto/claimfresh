@@ -88,7 +88,7 @@
     const p=[...S.pallets,...S.past,...S.checks].find(p=>p.id===id);
     const offer=S.offers.find(o=>o.id===id);
     if(kind==='order'&&order)return dialog(id,`<p>${esc(order.partner_id)} · ${esc(order.delivery_or_pickup)} · ${esc(order.status)}</p>
-      <p>Checkout preference · ${esc(order.time_partner_chose||'Not recorded')}</p><p>${esc(order.comment_box)}</p>${partnerLinks(order.partner_id)}`);
+      <p>Checkout preference · ${esc(order.time_partner_chose||'Not recorded')}</p><p>${esc(order.comment_box)}</p>${orderDifferences(id)}${partnerLinks(order.partner_id)}`);
     if(kind==='pallet'&&p)return dialog(id,`<p><b>${esc(p.item)}</b> · ${esc(p.location)} · ${esc(p.storage)}</p>
       <p>${p.promised} committed · ${p.free} free in export</p><p>${esc(p.date_assessment?.text||p.basis)}</p>
       ${(p.going||[]).map(g=>`<p>${esc(g.partner_id)} · ${g.cases} ${esc(g.state)}</p>`).join('')}`);

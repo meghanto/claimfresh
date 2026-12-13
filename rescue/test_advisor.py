@@ -74,6 +74,7 @@ class AdvisorTest(unittest.TestCase):
     def test_limit_changes_preserve_sent_accepted_and_confirmed_cases(self):
         app = self.app
         offer = app.approve("P-040", "http://x")
+        self.assertTrue(app.mark_sent(offer, "email"))
         for status, limit in [("sent", 90), ("accepted", 80), ("confirmed", 60)]:
             if status == "accepted":
                 self.assertTrue(app.respond(offer, offer["lines"]))
@@ -145,8 +146,10 @@ class AdvisorTest(unittest.TestCase):
     def test_staff_reply_requires_review_and_rechecks_status(self):
         first = self.app.plan()["offers"][0]
         offer = self.app.approve(first["partner_id"], "http://example.test")
+        self.assertTrue(self.app.mark_sent(offer, "email"))
         handler = object.__new__(Handler)
         handler.app = self.app
+        handler.headers = {}
         handler.send = lambda data, status=200: (status, data)
         handler.path = f"/api/offers/{offer['id']}/preview-reply"
         handler.body = lambda: {"text": "half please"}

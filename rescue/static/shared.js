@@ -1,6 +1,6 @@
 function decisionControls(o){
   const btn=(action,label)=>`<button type="button" class="btn small" data-decision="${action}" data-offer="${esc(o.id)}">${label}</button>`;
-  const action=o.status==='sent'?btn('reply','Record phone reply'):o.status==='confirmed'?btn('undo','Undo approval'):
+  const action=o.status==='sent'&&!o.overdue?btn('reply','Record phone reply'):o.status==='confirmed' && !(S.fulfillment_started||[]).includes(o.id)?btn('undo','Undo approval'):
     ['accepted','declined'].includes(o.status)?btn('clear','Clear reply'):'';
   return `<div class="row noprint">${action}${o.updated_by?`<small>Updated by ${esc(o.updated_by)}</small>`:''}</div>`;
 }
@@ -84,6 +84,7 @@ document.addEventListener('click',e=>{
         if(response.status===401){location.reload();return;}
         if(response.status>=500)throw Error();
         result=await response.json();
+        window.cfHistory?.record(response);
         queue.shift();
         if(result.error) notice=pending.partner+' · '+result.error;
         paint(notice||'Saved for everyone');
@@ -110,10 +111,10 @@ document.addEventListener('click',e=>{
   window.cfDecision=async (offer,action,extra={})=>{
     if(!offer)return {error:'Review the latest offer first.'};
     if(queue.some(item=>item.offer===offer.id))return {pending:true};
-    const {lines,note,transport,receiving}=extra;
+    const {lines,note,transport,receiving,deadline,channel}=extra;
     const nonce=Array.from(crypto.getRandomValues(new Uint32Array(4)),i=>i.toString(16).padStart(8,'0')).join('');
     queue.push({offer:offer.id,partner:offer.partner_id,revision:extra.revision || offer.revision,action,
-      nonce,initials:initials.value,lines,note,transport,receiving});
+      nonce,initials:initials.value,lines,note,transport,receiving,deadline,channel});
     notice='';status.classList.remove('attention');paint('Saving '+offer.partner_id+'…');
     return (await flush())||{pending:true};
   };
@@ -143,6 +144,9 @@ document.addEventListener('click',e=>{
     const action=button.dataset.decision;
     if(!o)return;
     if(action==='reply')return cfReply(o);
+    if(action==='undo' && (S.fulfillment_started||[]).includes(o.id)) {
+      alert('Warehouse work has started. Record an exception on the pull sheet before changing this placement.'); return;
+    }
     const warning=action==='undo'?'Remove this placement from the pull sheet? Check with the warehouse first and replace any printed copies.':'Clear this reply and restore the original reservation?';
     if(confirm(warning))await cfDecision(o,action);
   });

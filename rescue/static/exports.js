@@ -34,7 +34,7 @@
     delivery_or_pickup: 'order_no partner_id requested_date delivery_or_pickup time_partner_chose status comment_box total_cases_ordered',
     stop_type: 'date driver stop_type who order_no window_given handwritten_note',
     collected_by: 'pickup_date weekday store_id collected_by category_as_entered pounds',
-    line_result: 'order_no item_code description storage cases_ordered cases_released cases_picked line_result'
+    line_result: 'order_no item_code description storage cases_ordered cases_released cases_picked line_result removal_reason partner_told_before_truck'
   };
   async function minimalCSV(file) {
     const text = new TextDecoder('utf-8', {fatal:true}).decode(await file.arrayBuffer());

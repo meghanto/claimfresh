@@ -1,0 +1,8 @@
+/* The language control stays in the header with the day controls, rather than opening a second settings panel. */
+.cf-staff-language{display:inline-flex;align-items:center}
+.cf-staff-language select{appearance:auto;min-height:30px;padding:2px 4px;border:1px solid #fff8;border-radius:4px;background:#ffffff18;color:#fff;font:inherit;font-size:12px}
+.cf-staff-language option{background:#163d34;color:#fff}
+.cf-staff-language select:focus-visible{outline:3px solid #f3c969;outline-offset:2px}
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;clip:rect(0 0 0 0);overflow:hidden;white-space:nowrap}
+html[data-staff-language=es] .cf-staff-language select{min-width:46px}
+@media(max-width:650px){.cf-staff-language select{min-height:28px;font-size:11px}}

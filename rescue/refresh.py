@@ -320,7 +320,7 @@ def update_plan(app, payload, *, apply=False):
             pid = offer["partner_id"]
             if pid not in candidate.world["partners"]:
                 blockers.append(f"{pid} has a recorded offer but is missing from the new export.")
-            elif offer["status"] in ("sent", "accepted", "confirmed") and any(
+            elif offer["status"] in ("draft", "sent", "accepted", "confirmed") and any(
                     app.world[key].get(pid) != candidate.world[key].get(pid)
                     for key in ("partners", "dists", "trips")):
                 blockers.append(f"Reconcile the changed schedule or capacity for {pid} before refreshing.")

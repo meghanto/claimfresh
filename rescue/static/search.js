@@ -108,7 +108,13 @@
     let visible = 0;
     jobs.forEach(job => {
       const offer = offerForJob(job.dataset.id);
-      const hidden = !!parsed.length && (!offer || !matches(searchFields(offer), parsed));
+      const h = !offer && (state().holds||[]).find(row=>'hold:'+row.id===job.dataset.id);
+      const fields = offer ? searchFields(offer) : h && {
+        order:[h.order_no],partner:[h.partner_id],storage:[h.storage],rack:[h.location],
+        status:[h.status,'hold'],town:[state().partner_towns[h.partner_id]],
+        all:[h.title,h.order_no,h.partner_id,h.storage,h.detail,h.status,'hold']
+      };
+      const hidden = !!parsed.length && (!fields || !matches(fields, parsed));
       job.classList.toggle('cf-hidden-job', hidden);
       if (!hidden) visible++;
     });

@@ -219,6 +219,7 @@ header [data-act=settings]{background:transparent;color:#fff;border:1px solid #a
 <link rel="stylesheet" href="/staff.css">
 <link rel="stylesheet" href="/holds.css">
 <link rel="stylesheet" href="/search.css">
+<link rel="stylesheet" href="/language.css">
 <meta name="cf-csrf" content="">
 </head>
 <body>
@@ -283,12 +284,14 @@ let ask = {open: false, question: '', answer: null, error: '', loading: false};
 const $ = s => document.querySelector(s);
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const n = x => Number(x || 0).toLocaleString('en-US');
-const staffHeaders=()=>({'Content-Type':'application/json','X-ClaimFresh-CSRF':$('meta[name=cf-csrf]').content});
+const editTab=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+const staffHeaders=()=>({'X-ClaimFresh-Tab':editTab,'Content-Type':'application/json','X-ClaimFresh-CSRF':$('meta[name=cf-csrf]').content});
 async function api(path, body) {
   const match=path.match(/^\/api\/offers\/([^/]+)\/(record-reply|confirm|cancel|expire|transport)$/);
   if(match && body && S) return cfDecision(S.offers.find(o=>o.id===match[1]),match[2]==='record-reply'?'reply':match[2],body);
   const r = await fetch(path, body === undefined ? {} : {method: 'POST', headers: staffHeaders(), body: JSON.stringify(body)});
   if(r.status===401){location.reload();throw Error('Sign in again.');}
+  window.cfHistory?.record(r);
   return r.json();
 }
 async function refresh(force) {
@@ -297,6 +300,7 @@ async function refresh(force) {
   if(r.status===401 || r.redirected){location.reload();return}
   if(!r.ok)return;
   const s=await r.json();
+  window.cfHistory?.sync(s.version);
   if(S && !force && s.version<S.version)return;
   if (force || !S || s.version !== S.version) { S = s; render(); if (tab!=='today' && $('#flow').open) drawFlow(); }
   else { S.claude = s.claude; renderClaudeStatus(); }
@@ -305,8 +309,8 @@ const typing = () => ['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeEle
 setInterval(() => { if (!typing() && !busy) refresh(); }, 2500);
 
 const URGENT = {0: ['crit', 'Today'], 1: ['serious', 'By tomorrow'], 2: ['warn', 'Within 2 days']};
-const STATE = {manual: ['', 'placed by staff'], proposed: ['', 'proposed'], offered: ['blue', 'offered, waiting'], accepted: ['good', 'accepted'], confirmed: ['good', 'accepted and checked']};
-const STATUS = {sent: ['blue', 'Waiting for a reply'], accepted: ['good', 'Accepted'], declined: ['crit', 'Declined'],
+const STATE = {manual: ['', 'placed by staff'], proposed: ['', 'proposed'], offered: ['blue', 'reserved'], accepted: ['good', 'accepted'], confirmed: ['good', 'accepted and checked']};
+const STATUS = {draft: ['', 'Draft ready to send'], sent: ['blue', 'Waiting for a reply'], accepted: ['good', 'Accepted'], declined: ['crit', 'Declined'],
   expired: ['', 'No reply'], confirmed: ['good', 'Checked in Primarius'], cancelled: ['', 'Withdrawn']};
 
 function renderClaudeStatus() {
@@ -335,18 +339,18 @@ function render() {
   $('#tiles').innerHTML = [
     ['Available', `${n(N.cases)} cases`, `${n(N.cases)} free cases · ${n(N.lbs)} lb`],
     ['Proposed', `${n(c.proposed)} cases`, 'waiting for your approval'],
-    ['Offered', `${n(c.offered)} cases`, 'waiting for a partner to answer'],
+    ['Reserved', `${n(c.offered)} cases`, 'drafts and unanswered offers'],
     ['Accepted', `${n(c.accepted)} cases`, 'a partner said yes'],
     ['Placed another way', `${n(c.manual)} cases`, 'by staff: phone, market, other'],
     ['No home yet', `${n(c.none)} cases`, 'needs a person'],
     ['Past its cutoff', `${n(N.past)} pallets`, 'hard cutoff: never offered'],
   ].filter((_,i)=>![4,6].includes(i) || (i===4 && c.manual>0)).map((t,i) => `<button class="tile" data-act="breakdown" data-id="${i===4&&!c.manual?5:i}" title="${esc(t[2])}"><span class="label">${t[0]}</span><span class="value">${t[1]}</span></button>`).join('');
-  const parts = [['Accepted', l.accepted, '#176343'], ['Offered', l.offered, '#005a9c'], ['Proposed', l.proposed, '#8fbbe0'],
+  const parts = [['Accepted', l.accepted, '#176343'], ['Reserved', l.offered, '#005a9c'], ['Proposed', l.proposed, '#8fbbe0'],
     ['Placed another way by staff', l.manual, '#18384a'], ['No home yet', l.none, '#b8c4cc']];
   $('#meter').innerHTML = `<span class="small dim">Today's ${n(N.lbs)} lb of short-life food</span>
     <div class="bar">${parts.filter(p => p[1] > 0).map(p => `<span style="flex:${p[1]};background:${p[2]}" title="${p[0]}: ${n(p[1])} lb"></span>`).join('')}</div>
     <div class="legend">${parts.map(p => `<span><i style="background:${p[2]}"></i>${p[0]} <b>${n(p[1])} lb</b></span>`).join('')}</div>`;
-  const tabs = [['today','Today',workList().length,'distribution-day'],['move', 'Inventory', N.pallets, 'short-date'], ['plan', 'Plan and offers', S.proposed.length + S.offers.filter(o => o.status === 'sent').length, 'message'],
+  const tabs = [['today','Today',workList().length,'distribution-day'],['move', 'Inventory', N.pallets, 'short-date'], ['plan', 'Plan and offers', S.proposed.length + S.offers.filter(o => ['draft','sent'].includes(o.status)).length, 'message'],
     ['incoming', 'Trucks and orders', S.trucks.filter(t => !t.rolled_in).length + S.incoming.length + S.new_orders.length, 'truck'],
     ['sheet', 'Warehouse sheet', S.sheet.length, 'warehouse-sheet'], ['learned', 'History', S.learned.length, 'partner']];
   $('#tabs').innerHTML = tabs.map(t => `<button class="${(tab === t[0] || (t[0]==='sheet' && ['checks','calls'].includes(tab))) ? 'on' : ''}" data-tab="${t[0]}"><img src="/design/pictograms/${t[3]}.svg" alt="" onerror="this.style.display='none'">${t[1]} <span class="count">${t[2]}</span></button>`).join('');
@@ -355,7 +359,7 @@ function render() {
   $('#view').innerHTML = {today:()=>'',move: viewMove, plan: viewPlan, incoming: viewIncoming, sheet:viewWarehouse, checks:viewChecks, calls:viewCalls, learned:viewLearned}[tab]?.() || '';
   if(['sheet','checks','calls'].includes(tab)){
     $('#view').insertAdjacentHTML('afterbegin', '<div class="row noprint" style="margin:12px 0">'+
-      [['sheet','Pull sheet',S.sheet.length],['checks','Loading checks',S.checks.length],['calls','Call list',S.proposed.length+S.offers.filter(o=>o.status==='sent'&&!o.past_cutoff).length]]
+      [['sheet','Pull sheet',S.sheet.length],['checks','Loading checks',S.checks.length],['calls','Call list',S.proposed.length+S.offers.filter(o=>['draft','sent'].includes(o.status)&&!o.past_cutoff).length]]
       .map(([key,label,count])=>`<button class="btn small ${tab===key?'primary':'quiet'}" data-tab="${key}">${label} · ${count}</button>`).join('')+'</div>');
   }
 }
@@ -458,7 +462,8 @@ function orderContext(o, count, accepted) {
   return `<div class="order-context"><b>Order ${esc(order.order_no)} · ${esc(order.status||'Scheduled')}</b>
     <div>${order.ordered!=null?n(order.ordered)+' originally ordered · ':''}<b>+${n(count)} ${accepted?'accepted':'proposed'} cases</b></div>
     <div class="small">${instruction} ClaimFresh leaves the Primarius order unchanged.</div>
-    ${order.note?`<strong class="small">Delivery sheet · ${esc(order.note)}</strong>`:''}</div>`;
+    ${order.note?`<strong class="small">Delivery sheet · ${esc(order.note)}</strong>`:''}
+    ${window.orderDifferences?window.orderDifferences(order.order_no):''}</div>`;
 }
 function conflictPanel(){
   const rows=S.conflicts||[];
@@ -624,14 +629,15 @@ function viewPlan() {
     return `<div class="card">
       <div class="head"><h3>${esc(o.partner_id)}</h3><span class="dim">${esc(o.type)} · ${esc(o.id)}</span><span class="grow"></span>
         <span class="chip ${st[0]}">${st[1]}${o.status === 'sent' ? ` · answer by ${esc(o.respond_by)}` : ''}${['accepted', 'confirmed'].includes(o.status) ? ` · ${n(took)} of ${n(asked)} cases` : ''}</span></div>
-      ${lineTable(o.lines, o.status !== 'sent')}
+      ${orderContext(o, took||asked, ['accepted', 'confirmed'].includes(o.status))}
+      ${lineTable(o.lines, !['draft','sent'].includes(o.status))}
       ${decisionControls(o)}
-      ${o.reply_note ? `<p class="small"><b>Their note:</b> ${esc(o.reply_note)}</p>` : ''}
+      ${o.reply_note ? `<p class="small"><b>Their note:</b> <span data-verbatim>${esc(o.reply_note)}</span></p>` : ''}
       ${o.read_by && o.status !== 'sent' ? `<p class="small dim">Answer read by ${esc(o.read_by)}.</p>` : ''}
-      ${o.status === 'sent' ? `<details><summary>Message to send</summary>
+      ${o.status === 'draft' ? `<div class="row"><button class="btn primary" data-act="follow" data-id="${esc(o.id)}">Review and send draft</button><button class="btn small" data-act="cancel" data-id="${esc(o.id)}">Discard</button></div>` : ''}
+      ${o.overdue ? `<button class="btn small" data-act="follow" data-id="${esc(o.id)}">Review overdue offer</button>` : o.status === 'sent' ? `<details><summary>Message shared · ${esc(o.channel||'contact unverified')}</summary>
           <textarea class="msg" data-msg="${esc(o.id)}">${esc(o.message)}</textarea>
-          <div class="row"><button class="btn small" data-act="copy" data-id="${esc(o.id)}">Copy the message</button>
-          <span class="small dim">Send it from your own email or phone. The app sends nothing.</span></div></details>
+          <div class="row"><button class="btn small" data-act="copy" data-id="${esc(o.id)}">Copy the message</button></div></details>
         <div class="row"><button class="btn small" data-act="follow" data-id="${esc(o.id)}">Track reply</button><a class="btn small" target="_blank" href="/partner?t=${esc(o.token)}">Open the partner's page</a>
           <button class="btn small" data-act="replytoggle" data-id="${esc(o.id)}">They replied by text or email</button>
           <button class="btn small" data-act="expire" data-id="${esc(o.id)}">No reply: move on</button>
@@ -653,14 +659,14 @@ function viewPlan() {
     K[['pickup', 'delivery', 'truck'].includes(k) ? 'planned' : k === 'nextday' ? 'nextday' : 'extra'] += l.cases;
   }));
   const mix = [['Already scheduled trips', K.planned, 'proposed', true], ['Additional same-day partner pickups', K.extra, 'proposed', true],
-    ['Additional later-morning partner pickups', K.nextday, 'proposed', true], ['Offered and waiting for an answer', c.offered, '', false],
+    ['Additional later-morning partner pickups', K.nextday, 'proposed', true], ['Reserved for drafts and unanswered offers', c.offered, '', false],
     ['Accepted by a partner', c.accepted, '', false], ['Placed another way by staff', c.manual, '', false], ['No proposed destination', c.none, '', true]]
     .filter(r => r[3] || r[1] > 0)
     .map(r => `<tr><td>${r[0]}${r[2] ? ` <span class="dim">· ${r[2]}</span>` : ''}</td><td class="n"><b>${n(r[1])}</b></td></tr>`).join('');
   // The headline counts matches, not homes: nothing is placed until a partner says yes.
   const matched = c.proposed + c.offered + c.accepted;
   const facts = [`${n(S.proposed.length)} offer${S.proposed.length === 1 ? '' : 's'} awaiting approval`];
-  if (S.offers.length) facts.push(...(c.accepted ? [] : ['0 cases accepted']), `${n(c.offered)} cases waiting for an answer`);
+  if (S.offers.length) facts.push(...(c.accepted ? [] : ['0 cases accepted']), `${n(c.offered)} cases reserved`);
   facts.push(`${n(c.none)} cases still need a destination`);
   const headline = `<div class="headline"><div class="big">${c.accepted
       ? `<b>${n(c.accepted)} cases accepted by partners</b> <span class="dim">· ${n(matched)} matched to potential recipients</span>`
@@ -772,7 +778,7 @@ function viewIncoming() {
 }
 
 function breakdown(index) {
-  const names=['Available','Proposed','Offered','Accepted','Placed another way','No home yet'];
+  const names=['Available','Proposed','Reserved','Accepted','Placed another way','No home yet'];
   const states=[[],['proposed'],['offered'],['accepted','confirmed'],['manual'],[]][index];
   const rows=[];
   for(const p of S.pallets){
@@ -808,12 +814,15 @@ let flow = null;
 const rehearsal = new URLSearchParams(location.search).get('demo') === '1';
 let selected='', receipt='', scrollQueue=0;
 function workList(){
-  const now=mins(S.settings.plan_time);
-  const jobs=[...S.offers.filter(o=>['accepted','sent'].includes(o.status)),...S.proposed].map(o=>{
-    const due=mins(o.respond_by||o.answer_by);
-    const rank=o.past_cutoff?0:o.status==='accepted'?1:o.status==='sent'?(due<=now?2:4):3;
-    return {o,key:o.id||o.partner_id,due,rank};
+  const holds=(S.holds||[]).filter(h=>h.status!=='resolved' && h.blocking).map(h=>({h,key:'hold:'+h.id,due:-1,rank:0}));
+  const jobs=[...S.offers.filter(o=>['draft','sent','accepted'].includes(o.status)),...S.proposed].map(o=>{
+    const due=mins(o.respond_by||o.answer_by||o.proposed_deadline);
+    const left=Number.isFinite(o.minutes_left)?o.minutes_left:(due===null?Infinity:due-mins(S.settings.plan_time));
+    const rank=o.past_cutoff?0:o.status==='sent'&&o.overdue?1:o.status==='sent'&&left<=30?2:
+      o.status==='accepted'?3:o.status==='draft'?4:o.status==='sent'?7:6;
+    return {o,key:o.id||o.partner_id,due:due===null?Infinity:due,rank};
   });
+  jobs.push(...holds);
   return jobs.sort((a,b)=>a.rank-b.rank||a.due-b.due);
 }
 function desk(){
@@ -822,19 +831,22 @@ function desk(){
   const finished=S.offers.filter(o=>o.status==='confirmed');
   const cases=S.sheet.reduce((s,l)=>s+l.cases,0);
   const top=$('#worktop');
-  top.innerHTML=`<div><h2>Today’s placements</h2><span>${S.proposed.length} to review · ${jobs.filter(j=>j.rank===4).length} waiting · ${finished.length} confirmed</span></div>
+  const urgent=jobs.filter(j=>j.rank<3).length;
+  top.innerHTML=`<div><h2>${urgent?'Next action':'Today’s placements'}</h2><span>${urgent?urgent+' time-sensitive checks or replies':S.proposed.length+' offers ready for review · '+finished.length+' confirmed'}</span></div>
   <div class="receipt" role="status">${receipt?`<b>✓ ${esc(receipt)}</b>`:''}<button class="btn small quiet" data-open-holds>Loading checks · ${S.holds.filter(h=>isDueHold(h)&&h.status!=='resolved').length} priority</button></div>
   <button class="btn small" data-tab="sheet">Warehouse sheet · ${cases} cases</button>`;
   const list=$('#worklist');
   scrollQueue=list.scrollTop;
-  list.innerHTML=jobs.map(({o,key,due,rank},i)=>{
-    const label=['Past cutoff','Check acceptance','Reply overdue','Review offers','Awaiting reply'][rank];
+  list.innerHTML=jobs.map(({o,h,key,due,rank},i)=>{
+    const label=['Resolve loading check','Reply overdue','Reply due soon','Check acceptance','Send reviewed draft','','Review offer','Awaiting reply'][rank];
+    if(h) return `${!i||jobs[i-1].rank!==rank?`<h3>${label} · ${jobs.filter(j=>j.rank===rank).length}</h3>`:''}
+      <button class="job" aria-pressed="${key===selectedJob.key}" data-act="pick-job" data-id="${esc(key)}"><span><b>${esc(h.order_no||h.pallet_id||'Loading check')}</b> · ${esc(h.partner_id||h.location||'warehouse')}</span><strong>${n(h.cases||0)} cases</strong><small>${esc(h.detail||'Review before loading')}</small><small>${esc(h.status||'Open')}</small></button>`;
     const how={extra:'Extra pickup',pickup:'Pickup add-on',delivery:'Delivery',truck:'Market drop',nextday:'Later pickup'}[o.trip_kind||o.trip?.kind];
     const qty=o.lines.reduce((s,l)=>s+(o.status==='accepted'?l.accepted:l.cases),0);
     return `${!i||jobs[i-1].rank!==rank?`<h3>${label} · ${jobs.filter(j=>j.rank===rank).length}</h3>`:''}
     <button class="job" aria-pressed="${key===selectedJob.key}" data-act="pick-job" data-id="${esc(key)}">
       <span><b>${esc(o.partner_id)}</b> · ${esc(o.town)}</span><strong>${qty} ${qty===1?'case':'cases'}</strong>
-      <small>${esc(how)}</small><small>${rank===1?'Accepted':rank===0?'Review':esc(o.respond_by||o.answer_by)}</small></button>`;
+      <small>${esc(how)}</small><small>${rank===3?'Accepted':rank===4?'Send draft':rank===1?'Overdue':rank===2?'Due soon':esc(o.respond_by||o.answer_by||o.proposed_deadline||'Review')}</small></button>`;
   }).join('')||'<p class="pad">No open offers.</p>';
   list.scrollTop=scrollQueue;
   const el=list.querySelector('[aria-pressed=true]');
@@ -842,7 +854,12 @@ function desk(){
   if(!selectedJob){
     selected='';flow=null;$('#flow-info').innerHTML='<h2>Queue complete</h2><p>Open the warehouse sheet to review confirmed placements.</p>';$('#flow-side').innerHTML='';return;
   }
-  const {o,key}=selectedJob;
+  const {o,h,key}=selectedJob;
+  if(h){
+    selected=key;flow=null;
+    $('#flow-info').innerHTML=`<span class="chip crit">Loading check</span><h2>${esc(h.order_no||h.pallet_id)}</h2><p>${esc(h.detail||'Review this record before loading.')}</p><p class="small">${esc(h.action||'Check the source record and record the staff outcome.')}</p><button class="btn primary" data-hold="${esc(h.id)}">Resolve loading check</button>`;
+    $('#flow-side').innerHTML=`<h3>${esc(h.partner_id)} · ${h.cases} cases</h3><blockquote>${esc(h.comment)}</blockquote>${h.lines.map(l=>`<p>${esc(l)}</p>`).join('')}${orderDifferences(h.order_no)}`;return;
+  }
   if(selected!==key||!flow){
     selected=key;flow={partner:o.partner_id,offerId:o.id,preview:true,version:S.version};
     $('#flow-side').innerHTML='';$('#flow-info').scrollTop=0;$('#flow-side').scrollTop=0;
@@ -884,12 +901,30 @@ function adjustmentForm(o, action) {
     <div class="row">${action('back','Cancel edit')}</div>`;
 }
 function handoff(o, action) {
+  if ((S.fulfillment_started||[]).includes(o.id)) return '<p class="note">Warehouse work has started. Record any exception on the pull sheet before changing this placement.</p>';
   if (o.transport_confirmed && o.receiving_confirmed) return `<p class="chip good">Transport and receiving space confirmed</p>${action('confirm',tab==='today'?'I checked Primarius · Confirm and continue':'I checked Primarius · Open warehouse sheet',true)}`;
   const mode={delivery:'Dispatch confirmed truck space and the stop',truck:'Dispatch confirmed the market drop and space',pickup:'Partner confirmed the scheduled pickup',extra:'Partner confirmed the extra trip',nextday:'Partner confirmed the pickup date'};
   return `<fieldset class="handoff"><legend>Before warehouse release</legend>
     <label class="check"><input type="checkbox" id="transport-ok" ${o.transport_confirmed?'checked':''}>${mode[o.trip_kind]||'Transport confirmed'}</label>
     <label class="check"><input type="checkbox" id="receiving-ok" ${o.receiving_confirmed?'checked':''}>Partner confirmed receiving space and storage</label>
     </fieldset><button class="btn primary" data-act="flow-transport" disabled>Record checks</button>`;
+}
+function sendDraft(o, action) {
+  if (!o.proposed_deadline) return '<p class="note warn">No reply window remains for this trip. Check the order or release the cases.</p>'+action('cancel','Discard draft');
+  return `<div class="send-draft">
+    <textarea readonly class="msg" aria-label="Partner message">${esc(o.message)}</textarea>
+    <div class="row"><label>Channel <select data-send-channel><option value="email">Email</option><option value="sms">Text message</option><option value="phone">Phone call</option><option value="other">Other</option></select></label>
+    <span>Reply by <b>${esc(o.proposed_deadline)}</b></span></div>
+    <p class="small">Send the message yourself. Confirm below to activate the reply link.</p>
+    ${action('send','I sent this offer',true)} ${action('cancel','Discard draft')}</div>`;
+}
+function sentOfferActions(o, action) {
+  const sent=o.sent_at?`Sent ${esc(o.sent_at)} by ${esc(o.channel||'other')}`:'Contact not verified';
+  return `<p class="small">${sent}</p>
+    ${o.overdue?`<p class="note warn">The reply window closed. Cases are still reserved.</p>
+      ${o.proposed_deadline?`<label class="check"><input type="checkbox" data-extend-notified> I notified the partner of the new deadline · ${esc(o.proposed_deadline)}</label>${action('extend','Extend deadline')}`:''}
+      ${action('expire','Release cases',true)}`:`<details><summary>Sent message</summary><textarea readonly class="msg">${esc(o.message)}</textarea></details>
+      ${!flow.preview?action('preview','Open live partner page'):''} ${action('cancel','Withdraw')}`}`;
 }
 document.addEventListener('change',e=>{
   if (e.target.closest('.handoff')) $('[data-act="flow-transport"]').disabled=!($('#transport-ok').checked && $('#receiving-ok').checked);
@@ -902,7 +937,7 @@ function drawFlow() {
     info.innerHTML = '<h2>Offer unavailable</h2>Close this view to review the updated plan.';
     side.innerHTML = ''; return;
   }
-  const proposed = !flow.offerId, accepted = o.status==='accepted', sent = o.status==='sent';
+  const proposed = !flow.offerId, accepted = o.status==='accepted', sent = o.status==='sent', draft=o.status==='draft';
   if (proposed && flow.edit && flow.version!==S.version) {
     flow.edit=false;flow.feedback='Plan changed. Check these updated quantities.';
   }
@@ -912,18 +947,18 @@ function drawFlow() {
     return;
   }
   const total = o.lines.reduce((s,l)=>s+l.cases,0), took = o.lines.reduce((s,l)=>s+(l.accepted||0),0);
-  const title = proposed ? `Review ${total} cases for ${esc(o.partner_id)}` : accepted ? `${esc(o.partner_id)} accepted ${took} of ${total} cases` :
-    sent ? `${esc(o.partner_id)} · Waiting for a reply` : `${esc(o.partner_id)} · ${STATUS[o.status][1]}`;
+  const title = proposed ? `Review ${total} cases for ${esc(o.partner_id)}` : draft ? `${esc(o.partner_id)} · Draft ready` : accepted ? `${esc(o.partner_id)} accepted ${took} of ${total} cases` :
+    sent ? `${esc(o.partner_id)} · ${o.overdue?'Reply overdue':'Waiting for a reply'}` : `${esc(o.partner_id)} · ${STATUS[o.status][1]}`;
   const remaining = o.lines.filter(l=>l.accepted!=null && l.accepted<l.cases);
   const review = remaining.map(l=>{
     const p=S.pallets.find(x=>x.id===l.pallet_id);
     const others=(p?.going||[]).filter(g=>g.state==='proposed').map(g=>esc(g.partner_id));
     return `<p><b>${n(l.cases-l.accepted)} returned to planning</b> · ${esc(l.item)}<br>${others.length?'Current proposals for this pallet include '+others.slice(0,3).join(', '):'Check the updated plan for availability.'}${p?.unplaced?' '+n(p.unplaced.cases)+' cases still need a home.':''}</p>`;
   }).join('');
-  const label = proposed ? '1 · Review match' : sent ? '2 · Partner reply' : accepted ? '3 · Staff check' : 'Updated plan';
+  const label = proposed ? 'Review match' : draft ? 'Send reviewed draft' : sent ? (o.overdue?'Reply overdue':'Partner reply') : accepted ? 'Warehouse check' : 'Updated plan';
   info.innerHTML = `<span class="chip ${accepted?'good':'blue'}">${label}</span>
     <h2>${title}</h2><p>${esc(o.type)} · ${esc(o.town)}</p>
-    <p class="small">Plan time <b>${esc(S.plan_time)}</b> · Reply by <b>${esc(o.answer_by||o.respond_by)}</b></p>
+    <p class="small">Plan time <b>${esc(S.plan_time)}</b>${draft?' · Cases reserved':` · Reply by <b>${esc(o.respond_by||o.answer_by)}</b>`}</p>
     <p>${esc(o.trip?.text||o.trip_text)}</p>
     ${orderContext(o,accepted?took:total,accepted)}
     ${holdAlert(o)}
@@ -932,14 +967,12 @@ function drawFlow() {
     <button class="btn quiet small" data-draft-partner="${esc(o.partner_id)}">Review draft</button>` : decisionControls(o)}
     ${proposed ? `<div class="row">${action('edit','Adjust cases')}${o.locked ? '<span class="chip good">Locked</span>'+action('unlock','Unlock and replan'):''}</div>
     ${flow.feedback ? `<p class="small" role="status">${esc(flow.feedback)}</p>` : ''}` : ''}
-    ${proposed && !o.order_hold ? '<p class="small">Check available cases, product condition and partner capacity. Approval creates a draft. Staff send it separately.</p>'+action('approve',o.trip.order?.order_no?'Approve and draft add-on':'Approve and draft offer',true) : ''}
-    ${sent ? `<details><summary>Message to send</summary><textarea readonly class="msg">${esc(o.message)}</textarea></details>
-    <p class="small">Share the draft manually. This local link works on this computer.</p>
-    ${tab==='today' && workList().some(j=>j.key!==selected && j.rank<4) ? '<button class="btn small" data-act="flow-plan">Keep waiting · Review next offer</button>' : ''}
-    <div class="row">${!flow.preview?action('preview','Open live partner page'):''}${action('expire','No reply: move on')}${action('cancel','Withdraw')}</div>` : ''}
-    ${o.reply_note?`<p>Partner note · ${esc(o.reply_note)}</p>`:''}
+    ${proposed && !o.order_hold ? '<p class="small">Check available cases, product condition and partner capacity. Approval creates a reviewable draft. Staff send it separately.</p>'+action('approve',o.trip.order?.order_no?'Approve draft add-on':'Approve draft offer',true) : ''}
+    ${draft ? sendDraft(o,action) : ''}
+    ${sent ? sentOfferActions(o,action) : ''}
+    ${o.reply_note?`<p>Partner note · <span data-verbatim>${esc(o.reply_note)}</span></p>`:''}
     ${accepted ? review+(o.order_hold?'':handoff(o, action)) : ''}
-    ${!proposed&&!sent&&!accepted ? action('plan','See updated plan',true):''}`;
+    ${!proposed&&!sent&&!accepted&&!draft ? action('plan','See updated plan',true):''}`;
   if (proposed) {
     side.innerHTML=`<h3>Why this partner?</h3><button class="btn small" data-act="limit" data-id="${esc(o.partner_id)}">${o.partner_id in (S.settings.surplus_limits||{})?'Staff limit':'Estimated limit'} · ${n(S.capacity?.[o.partner_id])} lb · Edit</button><ul>${o.why.map(w=>'<li>'+esc(w)+'</li>').join('')}</ul><h3>Check before offering</h3>${o.lines.map(l=>{
       const p=S.pallets.find(x=>x.id===l.pallet_id);
@@ -947,8 +980,8 @@ function drawFlow() {
     }).join('')}`;
   } else if (flow.preview && (sent||accepted)) {
     if (!side.querySelector('iframe')) side.innerHTML=`<h3>Partner view · live reply</h3><iframe title="Partner reply" src="/partner?t=${encodeURIComponent(o.token)}"></iframe>`;
-  } else side.innerHTML = accepted ? '<h3>Before loading</h3>Verify the accepted quantities against Primarius. Confirm only after the check.' :
-    sent ? '<h3>Waiting for the partner</h3>Replies appear here automatically. If the deadline passes without a reply, release the cases to the next partner.' : '<h3>Plan recalculated</h3>Review the remaining proposals before sending another offer.';
+  } else side.innerHTML = draft ? '<h3>Before sending</h3>Review the food, channel and deadline. ClaimFresh records when staff say the offer was sent.' : accepted ? '<h3>Before loading</h3>Verify the accepted quantities against Primarius. Confirm only after the check.' :
+    sent ? '<h3>Waiting for the partner</h3>Replies appear here automatically. If the deadline passes, release the hold or extend it after notifying the partner.' : '<h3>Plan recalculated</h3>Review the remaining proposals before sending another offer.';
 }
 async function flowAction(key) {
   const dialog=$('#flow');
@@ -988,6 +1021,29 @@ async function flowAction(key) {
     const res=await api('/api/offers/'+flow.offerId+'/transport',{transport:true,receiving:true,version:S.version});
     await refresh(true);
     if (!res.ok && !res.pending) alert(res.error || 'The offer changed. Review the latest reply before recording checks.');
+    return;
+  }
+  if (key==='send') {
+    const offer=S.offers.find(x=>x.id===flow.offerId);
+    const result=await cfDecision(offer,'send',{
+      channel:dialog.querySelector('[data-send-channel]')?.value||'other', deadline:offer.proposed_deadline});
+    if (result?.error) alert(result.error);
+    return;
+  }
+  if (key==='extend') {
+    if (!dialog.querySelector('[data-extend-notified]')?.checked) {
+      alert('Notify the partner before extending the reply deadline.'); return;
+    }
+    const offer=S.offers.find(x=>x.id===flow.offerId);
+    const result=await cfDecision(offer,'extend',{deadline:offer.proposed_deadline});
+    if (result?.error) alert(result.error);
+    return;
+  }
+  if (key==='expire'||key==='cancel') {
+    const text=key==='expire'?'Release these held cases for another partner?':'Withdraw this offer and release its held cases?';
+    if (!confirm(text)) return;
+    const result=await cfDecision(S.offers.find(x=>x.id===flow.offerId),key);
+    if (result?.error) alert(result.error);
     return;
   }
   if(key==='plan' && tab==='today'){selected='';flow=null;desk();return}
@@ -1163,12 +1219,17 @@ document.addEventListener('change', async e => {
 });
 </script>
 <script src="/holds.js"></script>
+<script src="/changes.js"></script>
 <script src="/convenience.js"></script>
 <script src="/search.js"></script>
 <script src="/desk-tools.js"></script>
 <script src="/communications.js"></script>
+<script src="/history.js"></script>
 <script src="/shared.js"></script>
 <script src="/handoff.js"></script>
+<script src="/es-secondary.js"></script>
+<script src="/es-shift.js"></script>
+<script src="/language.js"></script>
 <script>refresh(true).then(()=>window.dispatchEvent(new Event('cf-ready')));</script>
 </body>
 </html>

@@ -40,6 +40,7 @@ class StaffChecks(unittest.TestCase):
         row = next(r for r in app.view()["holds"] if r["kind"] == "order")
         self.assertTrue(holds.update(app, self.request(row))["ok"])
         offer = app.approve("P-040", "http://localhost")
+        self.assertTrue(app.mark_sent(offer, "email"))
         self.assertTrue(app.respond(offer, offer["lines"]))
         self.assertTrue(app.confirm_transport(offer, True, True))
         self.assertTrue(app.set_status(offer, "confirmed"))

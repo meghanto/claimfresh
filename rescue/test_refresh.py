@@ -53,6 +53,7 @@ class OperationalWorkflow(unittest.TestCase):
 
     def test_preview_and_restart_preserve_approved_offer(self):
         offer = self.app.approve("P-040", "http://localhost")
+        self.assertTrue(self.app.mark_sent(offer, "email"))
         self.body["version"] = self.app.state["version"]
         result = refresh.update_plan(self.app, self.body)
         self.assertFalse(result["blockers"])
@@ -94,6 +95,7 @@ class OperationalWorkflow(unittest.TestCase):
         quantities = {l["pallet_id"]: l["cases"] for l in proposal["lines"]}
         self.assertTrue(app.adjust_offer(partner, dict(quantities, **{pid: 1}), view["version"]))
         offer = app.approve(partner, "http://localhost")
+        self.assertTrue(app.mark_sent(offer, "email"))
         self.assertFalse(app.respond(offer, [{"pallet_id": pid, "cases": 1}]))
         self.assertEqual(offer["status"], "sent")
         self.assertTrue(app.set_whole(pid, False, app.state["version"]))

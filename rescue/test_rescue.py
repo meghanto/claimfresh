@@ -233,9 +233,13 @@ class Offers(unittest.TestCase):
     def setUp(self):
         self.app = App(DATA, Path(tempfile.mkdtemp()) / "state.json")
 
+    def send(self, offer):
+        self.assertTrue(self.app.mark_sent(offer, "email"))
+
     def test_decline_frees_the_food_and_never_asks_that_partner_again(self):
         first = self.app.view()["proposed"][0]
         offer = self.app.approve(first["partner_id"], "http://x")
+        self.send(offer)
         pallets = {ln["pallet_id"] for ln in offer["lines"]}
         held = self.app.view()
         self.assertFalse(any(o["partner_id"] == first["partner_id"] and
@@ -252,6 +256,7 @@ class Offers(unittest.TestCase):
 
     def test_released_order_keeps_base_cases_out_of_add_on(self):
         o = self.app.approve("P-032", "http://x")
+        self.send(o)
         self.assertEqual(o["order"], {"order_no": "SO900463", "ordered": 65, "status": "Released"})
         self.assertIn("SO900463", o["message"])
         self.assertEqual(sum(l["cases"] for l in o["lines"]), 27)
@@ -331,6 +336,7 @@ class Offers(unittest.TestCase):
             with self.subTest(accepted=accepted):
                 app = App(DATA, Path(tempfile.mkdtemp()) / "state.json")
                 offer = app.approve(app.view()["proposed"][0]["partner_id"], "http://x")
+                self.assertTrue(app.mark_sent(offer, "email"))
                 if accepted:
                     self.assertTrue(app.respond(offer, offer["lines"]))
                 app.set_date(offer["lines"][0]["pallet_id"], -1)
@@ -343,6 +349,7 @@ class Offers(unittest.TestCase):
     def test_partial_accept_keeps_what_was_taken(self):
         first = self.app.view()["proposed"][0]
         offer = self.app.approve(first["partner_id"], "http://x")
+        self.send(offer)
         ln = offer["lines"][0]
         self.app.respond(offer, [{"pallet_id": ln["pallet_id"], "cases": 1}])
         v = self.app.view()
@@ -353,6 +360,7 @@ class Offers(unittest.TestCase):
 
     def test_transport_and_receiving_confirmation_gate_warehouse_sheet(self):
         offer = self.app.approve(self.app.view()["proposed"][0]["partner_id"], "http://x")
+        self.send(offer)
         self.assertTrue(self.app.respond(offer, offer["lines"]))
         self.assertEqual(self.app.view()["sheet"], [])
         self.assertFalse(self.app.set_status(offer, "confirmed"))
@@ -364,6 +372,7 @@ class Offers(unittest.TestCase):
 
     def test_amended_reply_clears_transport_confirmation(self):
         offer = self.app.approve(self.app.view()["proposed"][0]["partner_id"], "http://x")
+        self.send(offer)
         self.assertTrue(self.app.respond(offer, offer["lines"]))
         self.assertTrue(self.app.confirm_transport(offer, True, True))
         self.assertTrue(self.app.respond(offer, [{"pallet_id": ln["pallet_id"], "cases": 1}
@@ -375,6 +384,7 @@ class Offers(unittest.TestCase):
     def test_an_accepted_answer_can_change_until_the_answer_time_and_not_after(self):
         first = self.app.view()["proposed"][0]
         offer = self.app.approve(first["partner_id"], "http://x")
+        self.send(offer)
         ln = offer["lines"][0]
         self.app.respond(offer, [{"pallet_id": ln["pallet_id"], "cases": 1}])
         room = self.app.room_to_change(offer)
@@ -391,6 +401,7 @@ class Offers(unittest.TestCase):
     def test_an_answer_staff_have_checked_is_final(self):
         first = self.app.view()["proposed"][0]
         offer = self.app.approve(first["partner_id"], "http://x")
+        self.send(offer)
         self.app.respond(offer, [{"pallet_id": ln["pallet_id"], "cases": ln["cases"]} for ln in offer["lines"]])
         self.assertTrue(self.app.confirm_transport(offer, True, True))
         self.assertTrue(self.app.set_status(offer, "confirmed"))

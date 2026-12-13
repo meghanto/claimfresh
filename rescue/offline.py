@@ -18,6 +18,8 @@ def snapshot(view, plan_id=""):
     racks = {p["id"]: p["location"] for p in view["pallets"]}
     for proposed, source in ((True, view.get("proposed", [])), (False, view.get("offers", []))):
         for offer in source:
+            if not proposed and offer.get("id") in view.get("fulfillment_started", []):
+                continue  # A new snapshot must not issue a second warehouse pull.
             if offer.get("order_hold") or offer.get("past_cutoff") or offer.get("status") in ("cancelled", "expired", "declined"):
                 continue
             draft = drafts.get(offer["partner_id"], {})
@@ -25,7 +27,8 @@ def snapshot(view, plan_id=""):
                 "id": _offer_id(offer, proposed), "partner_id": offer["partner_id"],
                 "label": offer.get("label", ""), "town": offer.get("town", ""),
                 "status": offer.get("status", "draft" if proposed else "sent"),
-                "respond_by": offer.get("respond_by") or offer.get("answer_by", ""),
+                "offline_editable": proposed,
+                "respond_by": offer.get("respond_by") or offer.get("proposed_deadline") or offer.get("answer_by", ""),
                 "trip": offer.get("trip_text") or offer.get("trip", {}).get("text", ""),
                 "why": offer.get("why", []),
                 "message": "\n\n".join(draft[k] for k in ("english", "spanish") if k in draft),
@@ -41,7 +44,7 @@ def snapshot(view, plan_id=""):
             "plan_id": plan_id or view.get("plan_id", ""), "fingerprint": fingerprint,
             "title_day": view.get("today", ""), "created": datetime.now().isoformat(timespec="minutes"),
             "offers": offers, "checks": checks,
-            "notice": "Offline snapshot. Staff confirm food condition, capacity, Primarius and final placement."}
+            "notice": "Offline snapshot. It cannot send or reserve food. For a suggestion, record a manual send first, then a reply. Current shared offers are read-only here. Import on the same plan before the shown reply deadline."}
 
 
 CSS = """

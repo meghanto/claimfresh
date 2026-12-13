@@ -16,6 +16,7 @@ class SharedDeskTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.app = App(DATA, Path(tmp.name) / "state.json")
         self.offer = self.app.approve("P-040", "http://localhost")
+        self.assertTrue(self.app.mark_sent(self.offer, "email"))
 
     def request(self, action, **params):
         o = self.app.find(offer_id=self.offer["id"])

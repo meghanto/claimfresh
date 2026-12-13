@@ -9,6 +9,7 @@ food bank system, and it sends nothing: staff copy each message and send it
 themselves.
 """
 import argparse
+import history
 import copy
 import json
 import os
@@ -30,6 +31,8 @@ import communications
 import access
 import handoff
 import holds
+import changes
+import fulfillment
 import offline
 
 HERE = Path(__file__).resolve().parent
@@ -86,6 +89,7 @@ class App:
         """Read the exports. Called at the start and again whenever a file in data/ changes."""
         self.world = engine.load(self.data_dir, self.today)
         holds.load(self)
+        self.order_changes = changes.build(self.data_dir, self.world["today"])
         retail = [p for p in self.world["pallets"] if p["source"] == "Retail rescue" and p["lb_case"] > 0]
         by_cat = defaultdict(list)
         for p in retail or self.world["pallets"]:
@@ -238,7 +242,7 @@ class App:
                 asked.add(o["partner_id"])
             for ln in o["lines"]:
                 pair = (ln["pallet_id"], o["partner_id"])
-                if o["status"] == "sent":
+                if o["status"] in ("draft", "sent"):
                     held.append({"pallet_id": ln["pallet_id"], "partner_id": o["partner_id"], "cases": ln["cases"]})
                 elif o["status"] in ("accepted", "confirmed"):
                     if ln["accepted"]:
@@ -280,12 +284,12 @@ class App:
         stock = {p["id"]: p for p in self.world["pallets"] + self.state["incoming"]}
         totals = {}
         for o in self.state["offers"]:
-            if o["status"] not in ("sent", "accepted", "confirmed"):
+            if o["status"] not in ("draft", "sent", "accepted", "confirmed"):
                 continue
             row = totals.setdefault(o["partner_id"], {"cases": 0, "lbs": 0, "pending": False})
-            row["pending"] |= o["status"] == "sent"
+            row["pending"] |= o["status"] in ("draft", "sent")
             for line in o["lines"]:
-                count = line["cases"] if o["status"] == "sent" else line["accepted"]
+                count = line["cases"] if o["status"] in ("draft", "sent") else line["accepted"]
                 pallet = stock.get(line["pallet_id"])
                 row["cases"] += count
                 row["lbs"] += count * (pallet["lb_case"] if pallet else line["lbs"] / line["cases"])
@@ -399,7 +403,7 @@ class App:
                 going[ln["pallet_id"]].append({"partner_id": o["partner_id"], "cases": ln["cases"], "state": "proposed"})
         for o in self.state["offers"]:
             for ln in o["lines"]:
-                if o["status"] == "sent":
+                if o["status"] in ("draft", "sent"):
                     going[ln["pallet_id"]].append({"partner_id": o["partner_id"], "cases": ln["cases"], "state": "offered"})
                 elif o["status"] in ("accepted", "confirmed") and ln["accepted"]:
                     going[ln["pallet_id"]].append({"partner_id": o["partner_id"], "cases": ln["accepted"],
@@ -444,6 +448,8 @@ class App:
         history = defaultdict(lambda: {"offers": 0, "accepted_cases": 0, "offered_cases": 0, "declined": 0,
                                        "no_reply": 0, "waiting": 0})
         for o in self.state["offers"]:
+            if o["status"] == "draft" or (o["status"] == "cancelled" and not o.get("sent_at")):
+                continue
             h = history[o["partner_id"]]
             h["offers"] += 1
             h["offered_cases"] += sum(ln["cases"] for ln in o["lines"])
@@ -464,12 +470,13 @@ class App:
                     if ln["accepted"]:
                         p = by_id.get(ln["pallet_id"]) or next(
                             (x for x in self.world["pallets"] + self.state["incoming"] if x["id"] == ln["pallet_id"]), {})
-                        sheet.append({"partner_id": o["partner_id"], "label": o["label"], "how": o["trip_text"],
+                        sheet.append({"offer_id": o["id"], "partner_id": o["partner_id"], "label": o["label"], "how": o["trip_text"],
                                       "order": o.get("order"),
                                       "pallet_id": ln["pallet_id"], "location": p.get("location", ""),
                                       "item": ln["item"], "storage": ln["storage"], "cases": ln["accepted"],
                                       "checked": True, "note": o.get("reply_note", "")})
         sheet.sort(key=lambda r: (r["location"], r["partner_id"]))
+        fulfillment.annotate(self, sheet)
 
         today = self.world["today"]
         conflicts = []
@@ -505,6 +512,8 @@ class App:
             "checks": checks, "export_day": today.isoformat(),
             "today_orders": holds.orders(self), "holds": holds.build(self, checks),
             "has_order_lines": self.has_lines,
+            "order_changes": self.order_changes,
+            "fulfillment_started": list(self.state.get("fulfillment", {})),
             "partner_towns": {pid: p["town"] for pid, p in self.world["partners"].items()},
             "conflicts": conflicts,
             "capacity": {pid: pv["cap_all"] for pid, pv in pl["view"].items()},
@@ -523,7 +532,7 @@ class App:
             "locks": self.state["locks"], "lock_errors": pl["lock_errors"],
             "compare": pl["compare"], "pallets": pallets,
             "past": [self.pallet_json(p) for p in pl["past"]],
-            "proposed": offers, "offers": [dict(o, past_cutoff=self.past_cutoff(o), order_hold=holds.blocked(self, o), revision=shared.revision(o))
+            "proposed": offers, "offers": [self.staff_offer(o)
                                               for o in reversed(self.state["offers"])],
             "incoming": [self.pallet_json(p) for p in self.state["incoming"]],
             "learned": learned, "sheet": sheet, "log": list(reversed(self.state["log"]))[:40],
@@ -578,34 +587,96 @@ class App:
         partner_id = group["partner_id"]
         offer = {
             "id": self.next_id("OF"), "token": secrets.token_urlsafe(24), "partner_id": partner_id,
-            "label": group["label"], "type": group["type"], "town": group["town"], "status": "sent",
+            "label": group["label"], "type": group["type"], "town": group["town"], "status": "draft",
             "when": group["when"], "trip_kind": group["trip"]["kind"], "trip_text": group["trip"]["text"],
             "order": group["trip"].get("order"),
-            "respond_by": group["answer_by"],
+            "respond_by": "", "latest_reply": group["latest_reply"], "base_url": base_url,
             "lines": [{**ln, "accepted": None} for ln in group["lines"]],
             "reply_note": "", "read_by": "",
             "transport_confirmed": False, "receiving_confirmed": False,
         }
         offer["subject"] = "Same-day food available: Montgomery County Food Bank"
-        offer["message"] = self.message(offer, base_url)
+        offer["message"] = self.draft_message(offer)
         self.state["offers"].append(offer)
         self.state["locks"].pop(partner_id, None)
-        self.log(f"Staff approved an offer to {partner_id}: {sum(ln['cases'] for ln in offer['lines'])} cases", partner_id)
+        self.log(f"Staff reserved {sum(ln['cases'] for ln in offer['lines'])} cases for a draft to {partner_id}.", partner_id)
         self.save()
         return offer
+
+    def minutes_left(self, offer):
+        due = clock_minutes(offer["respond_by"])
+        now = engine.minutes(self.state["settings"]["plan_time"])
+        if offer.get("sent_day") and self.state["settings"]["follow_clock"] and offer["sent_day"] != datetime.now().date().isoformat():
+            return 0
+        return due - now if due is not None and now is not None else None
+
+    def overdue(self, offer):
+        left = self.minutes_left(offer)
+        return offer["status"] == "sent" and (left is None or left <= 0)
+
+    def proposed_deadline(self, offer):
+        settings = self.state["settings"]
+        now = engine.minutes(settings["plan_time"])
+        limit = offer.get("latest_reply")
+        if now is None or limit is None or now >= limit or self.past_cutoff(offer) or holds.blocked(self, offer):
+            return ""
+        extension = offer["status"] == "sent"
+        if extension and offer.get("sent_day") and settings["follow_clock"] and offer["sent_day"] != datetime.now().date().isoformat():
+            return ""
+        if extension and not self.overdue(offer):
+            return ""
+        end = min(limit, now + (15 if extension else settings["answer_minutes"]))
+        return engine.clock(f"{end // 60:02}:{end % 60:02}")
+
+    def draft_message(self, offer):
+        deadline = self.proposed_deadline(offer)
+        return self.message(dict(offer, respond_by=deadline), offer["base_url"]) if deadline else ""
+
+    def staff_offer(self, offer):
+        row = dict(offer, past_cutoff=self.past_cutoff(offer), order_hold=holds.blocked(self, offer),
+                   revision=shared.revision(offer), overdue=self.overdue(offer),
+                   minutes_left=self.minutes_left(offer), proposed_deadline="")
+        if offer["status"] == "draft" or row["overdue"]:
+            row["proposed_deadline"] = self.proposed_deadline(offer)
+        if offer["status"] == "draft":
+            row["message"] = self.draft_message(offer)
+        return row
+
+    def mark_sent(self, offer, channel, deadline=None):
+        if offer["status"] != "draft" or channel not in ("email", "sms", "phone", "other"):
+            return False
+        due = self.proposed_deadline(offer)
+        if not due or (deadline is not None and deadline != due):
+            return False
+        now = self.state["settings"]["plan_time"]
+        offer.update(status="sent", channel=channel, sent_at=now, respond_by=due,
+                     sent_day=datetime.now().date().isoformat())
+        offer["message"] = self.message(offer, offer["base_url"])
+        self.log(f"Staff recorded contact by {channel} at {now}. Reply due by {due}.", offer["partner_id"])
+        self.save()
+        return True
+
+    def extend(self, offer, deadline):
+        if not self.overdue(offer) or not deadline or deadline != self.proposed_deadline(offer):
+            return False
+        offer["respond_by"] = deadline
+        offer["message"] = self.message(offer, offer["base_url"])
+        self.log(f"Staff extended the response window to {deadline}.", offer["partner_id"])
+        self.save()
+        return True
 
     def find(self, offer_id=None, token=None):
         return next((o for o in self.state["offers"] if o["id"] == offer_id or (token and o["token"] == token)), None)
 
     def past_cutoff(self, offer):
         """An existing link cannot authorize a pallet whose cutoff has passed."""
-        if offer["status"] not in ("sent", "accepted", "confirmed"):
+        if offer["status"] not in ("draft", "sent", "accepted", "confirmed"):
             return False
         past = {p["id"] for p in self.plan()["past"]}
         past.update(p["id"] for p in self.world["pallets"] + self.state["incoming"]
                     if p["storage"] == "Frozen" and not p.get("label_date"))
         return any(ln["pallet_id"] in past for ln in offer["lines"]
-                   if offer["status"] == "sent" or ln.get("accepted"))
+                   if offer["status"] in ("draft", "sent") or ln.get("accepted"))
 
     def room_to_change(self, offer):
         """A partner who accepted may change the answer until the answer time (design review, Dec 12).
@@ -613,8 +684,7 @@ class App:
         Taking more depends on what is still free. Once staff have checked Primarius, the partner calls."""
         if offer["status"] != "accepted" or self.past_cutoff(offer):
             return None
-        due, now = clock_minutes(offer["respond_by"]), engine.minutes(self.state["settings"]["plan_time"])
-        if due is None or now is None or now > due:
+        if (self.minutes_left(offer) or 0) <= 0:
             return None
         free = {p["id"]: p["free"] for p in self.plan()["move"]}
         taken = defaultdict(int)
@@ -626,7 +696,7 @@ class App:
 
     def respond(self, offer, lines, note="", read_by="the partner's page"):
         room = self.room_to_change(offer)
-        if self.past_cutoff(offer) or (offer["status"] != "sent" and room is None):
+        if self.overdue(offer) or self.past_cutoff(offer) or (offer["status"] != "sent" and room is None):
             return False
         changed = offer["status"] != "sent"
         want = {ln["pallet_id"]: int(ln.get("cases") or 0) for ln in lines}
@@ -656,7 +726,7 @@ class App:
             return False
         if status == "confirmed" and not (offer.get("transport_confirmed") and offer.get("receiving_confirmed")):
             return False
-        ok = {"confirmed": ("accepted",), "expired": ("sent",), "cancelled": ("sent", "accepted")}[status]
+        ok = {"confirmed": ("accepted",), "expired": ("sent",), "cancelled": ("draft", "sent", "accepted")}[status]
         if offer["status"] not in ok or (status == "confirmed" and self.past_cutoff(offer)):
             return False
         offer["status"] = status
@@ -733,6 +803,7 @@ class App:
         return True
 
     def reset(self):
+        self.state.pop("fulfillment", None)
         self.state.pop("hold_reviews", None)
         self.state.update({"seq": 0, "offers": [], "incoming": [], "log": [], "dates": {}, "manual": [], "rolled": {},
                            "orders": [], "locks": {},
@@ -742,6 +813,18 @@ class App:
 
 
 class Handler(BaseHTTPRequestHandler):
+    @property
+    def edits(self):
+        if not hasattr(self.server, "edits"):
+            self.server.edits = history.History()
+        return self.server.edits
+
+    def track_edit(self, parts, data):
+        owner = self.headers.get("X-ClaimFresh-Tab", "")
+        label = history.action(parts, data, self.app) if owner else None
+        if label:
+            self.pending_edit = owner, copy.deepcopy(self.app.state), label
+
     app = None
     access_settings = access.Settings("", "", "", "")
 
@@ -749,8 +832,13 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def send(self, body, status=200, kind="application/json", keep=0):
+        pending = getattr(self, "pending_edit", None)
+        self.pending_edit = None
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
         self.send_response(status)
+        if pending and status == 200 and self.app.state["version"] != pending[1]["version"]:
+            info = self.edits.record(*pending, self.app)
+            self.send_header("X-ClaimFresh-History", json.dumps(info))
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", f"max-age={keep}" if keep else "no-store")
@@ -774,6 +862,8 @@ class Handler(BaseHTTPRequestHandler):
         """What a partner may see: their own offer, nothing about anyone else."""
         room = self.app.room_to_change(o)
         status = "cancelled" if self.app.past_cutoff(o) else o["status"]
+        if status == "sent" and self.app.overdue(o):
+            status = "overdue"
         return {"label": o["label"], "status": status, "when": o["when"], "respond_by": o["respond_by"],
                 "order_no": (o.get("order") or {}).get("order_no"),
                 "how": o["trip_kind"], "can_change": room is not None, "phone": PHONE,
@@ -803,6 +893,7 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 return self.send(self.app.view())
             if path.startswith("/api/offer/"):
+                self.app.keep_up()
                 o = self.app.find(token=path.split("/")[3])
                 return self.send(self.public(o)) if o else self.send({"error": "This offer link is not valid"}, 404)
         if path.startswith("/design/"):  # the shared stylesheet and pictograms, and nothing else
@@ -813,7 +904,8 @@ class Handler(BaseHTTPRequestHandler):
         name = {"/": "index.html", "/partner": "partner.html"}.get(path)
         if path in ("/operations.js", "/operations.css", "/convenience.js", "/convenience.css", "/exports.js",
                     "/desk-tools.js", "/desk-tools.css", "/communications.js", "/shared.js", "/handoff.js", "/staff.css",
-                    "/holds.js", "/holds.css", "/search.js", "/search.css"):
+                    "/holds.js", "/holds.css", "/search.js", "/search.css", "/changes.js", "/language.js", "/language.css", "/history.js",
+                    "/es-secondary.js", "/es-shift.js"):
             kind = "text/css" if path.endswith(".css") else "text/javascript"
             return self.send((STATIC / path[1:]).read_bytes(), kind=kind + "; charset=utf-8")
         if name and (STATIC / name).exists():
@@ -854,9 +946,23 @@ class Handler(BaseHTTPRequestHandler):
 
     def post(self):
         parts = self.path.split("?")[0].strip("/").split("/")
+        if parts == ["api", "history"]:
+            data = self.body()
+            with LOCK:
+                self.app.keep_up()
+                result = self.edits.move(self.headers.get("X-ClaimFresh-Tab"),
+                                                data if isinstance(data, dict) else {}, self.app)
+                return self.send(result, 409 if "error" in result else 200)
+        if parts == ["api", "fulfillment"]:
+            data = self.body()
+            with LOCK:
+                self.app.keep_up()
+                result = fulfillment.update(self.app, data)
+            return self.send(result, 200 if result.get("ok") else 409)
         if parts == ["api", "holds"]:
             data = self.body()
             with LOCK:
+                self.track_edit(parts, data)
                 result = holds.update(self.app, data)
             return self.send(result, 200 if result.get("ok") else 409)
         if parts == ["api", "language"]:
@@ -887,7 +993,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send({"error": str(err)}, 409)
         if parts in (["api", "exports", "preview"], ["api", "exports", "apply"]):
             if self.headers.get_content_type() != "application/json" or not 0 < int(self.headers.get("Content-Length", 0)) <= 32 * 1024**2:
-                return self.send({"error": "Choose six CSV exports under 32 MB combined."}, 400)
+                return self.send({"error": "Choose six or seven CSV exports under 32 MB combined."}, 400)
             payload = self.body()
             with LOCK:
                 try:
@@ -903,8 +1009,9 @@ class Handler(BaseHTTPRequestHandler):
         app = self.app
         if len(parts) == 4 and parts[:2] == ["api", "offers"] and parts[3] == "preview-reply":
             with LOCK:
+                app.keep_up()
                 offer = app.find(offer_id=parts[2])
-                if not offer or offer["status"] != "sent":
+                if not offer or offer["status"] != "sent" or app.overdue(offer):
                     return self.send({"error": "This offer is no longer waiting for a reply."}, 409)
                 lines = copy.deepcopy(offer["lines"])
                 token = offer["token"]
@@ -915,6 +1022,8 @@ class Handler(BaseHTTPRequestHandler):
             read = claude_help.read_reply(text, lines)
             return self.send({**read, "token": token, "revision": revision})
         with LOCK:
+            app.keep_up()
+            self.track_edit(parts, data)
             if parts == ["api", "decisions"]:
                 if not isinstance(data, dict):
                     return self.send({"error": "Invalid decision."}, 400)
@@ -980,7 +1089,7 @@ class Handler(BaseHTTPRequestHandler):
                 o = app.add_order(data.get("partner_id"), data.get("kind"), data.get("day", 0), data.get("time", ""))
                 return self.send(o or {"error": "Pick a partner and a time"}, 200 if o else 400)
             if parts[:2] == ["api", "orders"] and len(parts) == 4 and parts[3] == "delete":
-                if any(o["status"] in ("sent", "accepted", "confirmed") and
+                if any(o["status"] in ("draft", "sent", "accepted", "confirmed") and
                        (o.get("order") or {}).get("order_no") == parts[2] for o in app.state["offers"]):
                     return self.send({"error": "An active offer uses this order. Review it before removing the trip."}, 409)
                 app.state["orders"] = [o for o in app.state["orders"] if o["id"] != parts[2]]

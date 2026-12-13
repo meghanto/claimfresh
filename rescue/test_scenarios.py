@@ -20,6 +20,7 @@ class Scenarios(unittest.TestCase):
 
     def test_briefing_does_not_tell_staff_to_wait_for_a_closed_link(self):
         offer = self.app.approve("P-040", "http://x")
+        self.assertTrue(self.app.mark_sent(offer, "email"))
         self.app.set_date(offer["lines"][0]["pallet_id"], -1)
         answer = scenarios.run(self.app, {"action": "briefing"})
         self.assertIn("past cutoff", answer["summary"])
@@ -33,7 +34,8 @@ class Scenarios(unittest.TestCase):
 
     def test_decline_preserves_existing_holds_and_state(self):
         first = self.app.plan()["offers"][0]
-        self.app.approve(first["partner_id"], "http://example.test")
+        offer = self.app.approve(first["partner_id"], "http://example.test")
+        self.assertTrue(self.app.mark_sent(offer, "email"))
         before = copy.deepcopy(self.app.state)
         out = scenarios.run(self.app, {"action": "decline", "partner_id": "P-040"})
         self.assertEqual(before, self.app.state)

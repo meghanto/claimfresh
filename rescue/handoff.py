@@ -18,9 +18,10 @@ from collections import defaultdict
 FORMAT = "claimfresh_decisions_v1"
 FIELDS = ("record_type", "plan_id", "plan_day", "transfer_id", "partner_id",
           "status", "pallet_id", "offered_cases", "accepted_cases",
-          "transport_confirmed", "receiving_confirmed", "note", "read_by")
+          "transport_confirmed", "receiving_confirmed", "sent_channel", "respond_by",
+          "note", "read_by")
 _KEY = secrets.token_bytes(32)
-VALID_STATUS = frozenset(("sent", "accepted", "confirmed", "declined", "expired", "cancelled"))
+VALID_STATUS = frozenset(("draft", "sent", "accepted", "confirmed", "declined", "expired", "cancelled"))
 
 
 class HandoffError(ValueError):
@@ -76,7 +77,8 @@ def decisions_csv(app):
             writer.writerow(dict(record_type="proposal", plan_id=plan_id, plan_day=day,
                                  transfer_id="proposal:" + partner, partner_id=partner,
                                  pallet_id=line["pallet_id"], offered_cases=line["cases"],
-                                 transport_confirmed=0, receiving_confirmed=0))
+                                 transport_confirmed=0, receiving_confirmed=0,
+                                 respond_by=group.get("answer_by", "")))
     for offer in app.state["offers"]:
         for line in offer["lines"]:
             writer.writerow({
@@ -87,6 +89,7 @@ def decisions_csv(app):
                 "accepted_cases": "" if line.get("accepted") is None or offer["status"] == "cancelled" else line["accepted"],
                 "transport_confirmed": int(bool(offer.get("transport_confirmed"))),
                 "receiving_confirmed": int(bool(offer.get("receiving_confirmed"))),
+                "sent_channel": offer.get("channel", ""), "respond_by": offer.get("respond_by", ""),
                 "note": offer.get("reply_note", ""), "read_by": offer.get("read_by", ""),
             })
     return text.getvalue()
@@ -118,7 +121,7 @@ def _read_transfer(text):
     result = []
     for transfer_id, group in groups.items():
         first = group[0]
-        shared = ("partner_id", "status", "transport_confirmed", "receiving_confirmed", "note", "read_by")
+        shared = ("partner_id", "status", "transport_confirmed", "receiving_confirmed", "sent_channel", "respond_by", "note", "read_by")
         if any(any(row.get(f, "") != first.get(f, "") for row in group) for f in shared):
             raise HandoffError(f"Offer {transfer_id} has inconsistent decision rows.")
         status = first["status"]
@@ -139,16 +142,22 @@ def _read_transfer(text):
             raise HandoffError(f"Offer {transfer_id} needs a positive acceptance or a decline.")
         if status in ("accepted", "confirmed") and any(x["accepted_cases"] is None for x in lines_out):
             raise HandoffError(f"Offer {transfer_id} is missing its accepted quantities.")
+        if status in ("draft", "sent") and any(x["accepted_cases"] is not None for x in lines_out):
+            raise HandoffError(f"Offer {transfer_id} has a reply before it was sent.")
         if status in ("declined", "expired", "cancelled") and any(x["accepted_cases"] not in (None, 0) for x in lines_out):
             raise HandoffError(f"Offer {transfer_id} has quantities for a closed offer.")
         if status == "confirmed" and not (_bool(first["transport_confirmed"], "transport check")
                                            and _bool(first["receiving_confirmed"], "receiving check")):
             raise HandoffError(f"Offer {transfer_id} was confirmed without both staff checks.")
+        channel, deadline = first.get("sent_channel", ""), first.get("respond_by", "")
+        if status != "draft" and (channel not in ("email", "sms", "phone", "other") or not deadline):
+            raise HandoffError(f"Offer {transfer_id} needs its recorded send channel and reply deadline.")
         result.append({"transfer_id": transfer_id, "partner_id": first["partner_id"], "status": status,
                        "lines": lines_out, "note": first.get("note", "")[:2000],
                        "read_by": first.get("read_by", "")[:80],
                        "transport": _bool(first["transport_confirmed"], "transport check"),
-                       "receiving": _bool(first["receiving_confirmed"], "receiving check")})
+                       "receiving": _bool(first["receiving_confirmed"], "receiving check"),
+                       "channel": channel, "deadline": deadline})
     return plan_id, day, result
 
 
@@ -169,7 +178,7 @@ def _eligible(app, transfer):
             skipped.append({"offer": item["transfer_id"], "reason": "Resolve the order hold before approving this add-on."})
         elif sig not in proposed or item["partner_id"] in current["lock_errors"]:
             skipped.append({"offer": item["transfer_id"], "reason": "This offer no longer matches the current plan."})
-        elif any(o["partner_id"] == item["partner_id"] and o["status"] in ("sent", "accepted", "confirmed")
+        elif any(o["partner_id"] == item["partner_id"] and o["status"] in ("draft", "sent", "accepted", "confirmed")
                  for o in app.state["offers"]):
             skipped.append({"offer": item["transfer_id"], "reason": "This partner has a current offer here."})
         else:
@@ -224,6 +233,11 @@ def apply_import(app, text, version, token, base_url):
     for item, offer in zip(actions, reserved):
         if offer is None or _signature(offer["partner_id"], offer["lines"]) != _offer_key(item["partner_id"], item["lines"]):
             raise HandoffError(f"Offer {item['transfer_id']} no longer matches the current plan.")
+        # A transfer can record a reviewed draft, or a staff-recorded send followed
+        # by a reply.  It can never fabricate a partner reply before the send.
+        if item["status"] != "draft":
+            if not trial.mark_sent(offer, item["channel"], item["deadline"]):
+                raise HandoffError(f"Offer {item['transfer_id']} has a stale or unsafe send deadline. Recreate the decision on the shared desk.")
         if item["status"] in ("accepted", "confirmed", "declined"):
             lines = [{"pallet_id": row["pallet_id"],
                       "cases": 0 if item["status"] in ("declined", "cancelled") else row["accepted_cases"]}

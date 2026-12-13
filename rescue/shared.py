@@ -3,6 +3,7 @@ import copy
 import hashlib
 import json
 import re
+import fulfillment
 
 
 def revision(offer):
@@ -31,7 +32,15 @@ def decide(app, data):
     who = initials.upper() or "staff"
     o["updated_by"] = who
     trial.state["receipts"] = trial.state.get("receipts", [])[-255:] + [nonce]
-    if action == "reply":
+    if action in ("send", "extend"):
+        deadline = data.get("deadline")
+        if not deadline or trial.proposed_deadline(o) != deadline:
+            return {"error": "The reply window changed. Check the trip and updated deadline."}
+        ok = (trial.mark_sent(o, data.get("channel"), deadline) if action == "send"
+              else trial.extend(o, deadline))
+    elif action == "reply":
+        if trial.overdue(o):
+            return {"error": "Reply window closed. Extend it if time allows or release the cases."}
         rows = data.get("lines")
         if (o["status"] != "sent" or not isinstance(rows, list) or len(rows) != len(o["lines"])
                 or any(not isinstance(r, dict) or r.get("pallet_id") != l["pallet_id"]
@@ -45,6 +54,8 @@ def decide(app, data):
         target = {"confirm": "confirmed", "cancel": "cancelled", "expire": "expired"}[action]
         ok = trial.set_status(o, target)
     elif action == "undo" and o["status"] == "confirmed":
+        if fulfillment.started(app, o["id"]):
+            return {"error": "Warehouse work has started. Review the handoff with staff."}
         o.update(status="accepted", transport_confirmed=False, receiving_confirmed=False)
         trial.log(f"{who} removed {o['partner_id']} from the pull sheet for review.", o["partner_id"])
         trial.save()

@@ -59,6 +59,8 @@ def _briefing(app):
     plan = _plan(app)
     blocked = [o for o in app.state["offers"] if app.past_cutoff(o)]
     waiting = [o for o in app.state["offers"] if o["status"] == "sent" and o not in blocked]
+    drafts = [o for o in app.state["offers"] if o["status"] == "draft" and o not in blocked]
+    overdue = [o for o in waiting if app.overdue(o)]
     accepted = sum(line["accepted"] for o in app.state["offers"] if o["status"] == "accepted" and o not in blocked
                    for line in o["lines"])
     unplaced = sum(v["cases"] for v in plan["unplaced"].values())
@@ -70,11 +72,18 @@ def _briefing(app):
         f"{len(plan['move'])} pallets are on the board. {len(plan['offers'])} proposed offers cover "
         f"{_cases(plan)} cases ({_lbs(plan):,} lb).",
         f"{unplaced} cases have no proposed home yet.",
-        f"Waiting for {len(waiting)} replies. Staff still need to verify {accepted} accepted cases.",
+        f"{len(drafts)} unsent drafts. Waiting for {len(waiting)-len(overdue)} replies. "
+        f"{len(overdue)} overdue. Staff still need to verify {accepted} accepted cases.",
     ]
     if blocked:
         summary = f"Review the offer to {blocked[0]['partner_id']} first. A pallet is past cutoff."
         step = "Withdraw the blocked offer to release the remaining cases for replanning."
+    elif overdue:
+        summary = f"{overdue[0]['partner_id']} missed the deadline. Those cases are still reserved."
+        step = "Release the cases or extend the window if the trip allows it."
+    elif drafts:
+        summary = f"Review the unsent draft for {drafts[0]['partner_id']}."
+        step = "Contact the partner and record the channel, or withdraw the draft to release the cases."
     elif first and "respond_by" in first:
         summary = f"Check {first['partner_id']}'s outstanding offer first. Reply deadline {first['respond_by']}."
         step = "If the deadline passed without a reply, mark the offer as unanswered to release the cases."

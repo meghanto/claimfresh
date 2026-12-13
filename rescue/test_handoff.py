@@ -41,6 +41,8 @@ class HandoffTest(unittest.TestCase):
                     "pallet_id": line["pallet_id"], "offered_cases": line["cases"],
                     "accepted_cases": accepted if selected_reply else "",
                     "transport_confirmed": "0", "receiving_confirmed": "0",
+                    "sent_channel": "other" if selected_reply else "",
+                    "respond_by": group["answer_by"] if selected_reply else "",
                     "note": "Reviewed from the offline desk" if selected_reply else "",
                     "read_by": "AB" if selected_reply else "",
                 })
@@ -100,6 +102,17 @@ class HandoffTest(unittest.TestCase):
             if row["partner_id"] == "P-040" else None)
         with self.assertRaisesRegex(handoff.HandoffError, "without both staff checks"):
             handoff.preview_import(self.app, text, self.app.state["version"])
+
+    def test_draft_transfer_cannot_carry_a_reply(self):
+        text = self.rewrite_rows(
+            self.proposal_rows(), lambda row: row.update(status="draft", accepted_cases="")
+            if row["partner_id"] == "P-040" else None)
+        preview = handoff.preview_import(self.app, text, self.app.state["version"])
+        self.assertIn("P-040", {row["partner_id"] for row in preview["eligible"]})
+        bad = self.rewrite_rows(text, lambda row: row.update(accepted_cases="1")
+                                  if row["partner_id"] == "P-040" else None)
+        with self.assertRaisesRegex(handoff.HandoffError, "reply before it was sent"):
+            handoff.preview_import(self.app, bad, self.app.state["version"])
 
 
 if __name__ == "__main__":
