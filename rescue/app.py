@@ -282,6 +282,14 @@ class App:
             row["lbs"] = round(row["lbs"], 1)
         return totals
 
+    def protected_pallets(self):
+        ids = {r["pallet_id"] for r in self.held_and_blocked()[0]}
+        ids.update(self.state["dates"])
+        ids.update(self.state["settings"].get("whole_pallet_ids", ()))
+        for lock in self.state["locks"].values():
+            ids.update(lock)
+        return ids
+
     def set_whole(self, pallet_id, whole, version):
         self.keep_up()
         if version != self.state["version"] or type(whole) is not bool:
@@ -876,6 +884,9 @@ class Handler(BaseHTTPRequestHandler):
                 o = app.add_order(data.get("partner_id"), data.get("kind"), data.get("day", 0), data.get("time", ""))
                 return self.send(o or {"error": "Pick a partner and a time"}, 200 if o else 400)
             if parts[:2] == ["api", "orders"] and len(parts) == 4 and parts[3] == "delete":
+                if any(o["status"] in ("sent", "accepted", "confirmed") and
+                       (o.get("order") or {}).get("order_no") == parts[2] for o in app.state["offers"]):
+                    return self.send({"error": "An active offer uses this order. Review it before removing the trip."}, 409)
                 app.state["orders"] = [o for o in app.state["orders"] if o["id"] != parts[2]]
                 app.compose_trips()
                 app.save()
@@ -883,6 +894,8 @@ class Handler(BaseHTTPRequestHandler):
             if parts == ["api", "incoming"]:
                 return self.send(app.pallet_json(app.add_incoming(data)))
             if parts[:2] == ["api", "incoming"] and len(parts) == 4 and parts[3] == "delete":
+                if parts[2] in app.protected_pallets():
+                    return self.send({"error": "This arrival has a reservation, placement or staff rule. Review it before removing."}, 409)
                 app.state["incoming"] = [p for p in app.state["incoming"] if p["id"] != parts[2]]
                 app.save()
                 return self.send({"ok": True})

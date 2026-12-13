@@ -105,6 +105,45 @@ class OperationalWorkflow(unittest.TestCase):
         self.assertNotIn(row["id"], {p["id"] for p in view["pallets"]})
         self.assertIn(row["id"], {p["id"] for p in view["checks"] if p["date_assessment"]["status"] == "hold"})
 
+    def test_review_local_entries_once_and_bind_choices_to_preview(self):
+        app = self.app
+        keep = app.add_incoming({"item": "Milk", "storage": "Refrigerated", "category": "Dairy", "cases": 5})
+        bread = app.add_incoming({"item": "Bread", "storage": "Dry", "category": "Bakery", "cases": 50})
+        app.add_order("P-040", "pickup", 0, "08:30")
+        order = app.state["orders"][0]
+        self.body["version"] = app.state["version"]
+        for f in self.body["files"]:
+            for old, new in [("PID487623", "PID900001"), ("SO900596", "SO999991")]:
+                line = next((r for r in f["text"].splitlines() if r.startswith(old + ",")), None)
+                if line:
+                    f["text"] += "\n" + line.replace(old, new) + "\n"
+        first = refresh.update_plan(app, self.body)
+        self.assertFalse(first["token"])
+        self.assertEqual(len(first["reviews"]), 3)
+        choices = {bread["id"]: "PID900001", order["id"]: "SO999991", keep["id"]: "keep"}
+        self.body["choices"] = choices
+        result = refresh.update_plan(app, self.body)
+        self.assertFalse(result["blockers"])
+        self.assertEqual(len(app.state["incoming"]), 2)
+        self.body["token"] = result["token"]
+        with self.assertRaisesRegex(refresh.RefreshError, "changed"):
+            refresh.update_plan(app, dict(self.body, choices={**choices, bread["id"]: "keep"}), apply=True)
+        refresh.update_plan(app, self.body, apply=True)
+        saved = App(DATA, self.path)
+        self.assertEqual(saved.state["orders"], [])
+        self.assertEqual(saved.state["incoming"], [keep])
+        self.assertEqual(sum(p["id"] == "PID900001" for p in saved.world["pallets"]), 1)
+        self.assertEqual(sum(t["order_no"] == "SO999991" for t in saved.world["trips"]["P-040"]), 1)
+
+    def test_cannot_retire_a_locally_placed_arrival(self):
+        row = self.app.add_incoming({"item": "Bread", "storage": "Dry", "category": "Bakery", "cases": 50})
+        self.assertTrue(self.app.place_manually(row["id"], 3, "market"))
+        self.body["version"] = self.app.state["version"]
+        self.body["choices"] = {row["id"]: "PID487623"}
+        with self.assertRaises(refresh.RefreshError):
+            refresh.update_plan(self.app, self.body)
+        self.assertEqual(self.app.state["incoming"], [row])
+
 
 if __name__ == "__main__":
     unittest.main()

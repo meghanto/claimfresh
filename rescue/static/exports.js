@@ -34,7 +34,12 @@
   }
 
   async function bodyForPreview() {
+    const choices = {};
+    dialog.querySelectorAll('[data-local-entry]').forEach(select => {
+      if (select.value) choices[select.dataset.localEntry] = select.value;
+    });
     return {
+      choices,
       files: await Promise.all(chosen.map(async file => ({name: file.name, text: await file.text()}))),
       version: S && S.version,
       day: dialog.querySelector('[data-export-day]').value || ''
@@ -61,17 +66,39 @@
       result.blockers.forEach(item => blockerList.append(make('li', {}, item)));
       area.append(blockers, blockerList);
     }
+    if (result.reviews?.length) {
+      area.append(make('h3', {}, 'Entries since the last export'),
+        make('p', {class:'small'}, 'Compare each entry with Primarius. Match only the same shipment or order. Keep a local entry only if it is absent from the export. If it appears there but no option fits, close without applying.'));
+      for (const row of result.reviews) {
+        const label = make('label', {style:'display:block;margin:12px 0'}, row.label);
+        const select = make('select', {'data-local-entry':row.id, style:'display:block;width:100%;margin-top:4px'});
+        select.append(make('option',{value:''},'Choose how to count this entry'),
+          make('option',{value:'keep'},'Absent from export · Keep local entry'));
+        for(const [id, description] of Object.entries(row.matches)){
+          select.append(make('option',{value:id},'Use export · '+description));
+        }
+        select.value = requestBody.choices[row.id] || '';
+        select.addEventListener('change', () => {
+          preview = null;
+          dialog.querySelector('[data-export-apply]').hidden = true;
+          message('Select Check exports again to review your choices before applying.', '');
+        });
+        label.append(select);
+        area.append(label);
+      }
+    }
   }
 
   async function previewExports() {
     if (chosen.length!==6) return message('Choose all six export files together.', 'warn');
     if (chosen.some(f=>f.size>20*1024**2) || chosen.reduce((sum,f)=>sum+f.size,0)>32*1024**2) return message('Choose CSVs under 20 MB each and 32 MB combined.', 'warn');
     const button = dialog.querySelector('[data-export-preview-button]');
-    const inputs = dialog.querySelectorAll('input');
+    const inputs = dialog.querySelectorAll('input, select');
     inputs.forEach(input=>input.disabled=true);
     button.disabled = true;
     message('Checking the exports. The active plan stays unchanged.', '');
-    resetPreview();
+    preview = null;
+    dialog.querySelector('[data-export-apply]').hidden = true;
     try {
       const draft = await bodyForPreview();
       requestBody = draft;
@@ -85,7 +112,7 @@
     } catch (error) {
       message(error.message || 'Could not check these exports.', 'warn');
     } finally {
-      dialog.querySelectorAll('input').forEach(input=>input.disabled=false);
+      inputs.forEach(input=>input.disabled=false);
       button.disabled = false;
     }
   }

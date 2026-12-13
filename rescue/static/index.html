@@ -1072,10 +1072,12 @@ document.addEventListener('click', async e => {
       await api('/api/incoming', note.read);
       note = {text: '', read: null};
     }
-    else if (act === 'delincoming') await api(`/api/incoming/${id}/delete`, {});
+    else if (act === 'delincoming' || act === 'delorder') {
+      const result=await api(`/api/${act==='delincoming'?'incoming':'orders'}/${id}/delete`, {});
+      if(result.error) alert(result.error);
+    }
     else if (act === 'rollin') await api(`/api/trucks/${encodeURIComponent(id)}/in`, {});
     else if (act === 'addorder') { if (!order.partner_id) return; await api('/api/orders', order); order.partner_id = ''; }
-    else if (act === 'delorder') await api(`/api/orders/${id}/delete`, {});
     else if (act === 'undodate') await api(`/api/pallets/${id}/date`, {days_left: 'reset'});
     else if (act === 'whole') {
       const p=S.pallets.find(x=>x.id===id);

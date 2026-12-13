@@ -44,7 +44,7 @@ The original 70 cases for order **SO900596** have already been picked. The **War
 
 - **No reply by the deadline.** The coordinator can close the link and release the held cases for other partners.
 - **Staff need to call partners.** The printable call list separates waiting offers from drafts and leaves room to record replies. Staff can also open a draft in their email or text app and choose the recipient.
-- **A new export arrives.** Staff can preview six CSV files together in Settings. ClaimFresh flags conflicts with existing decisions before staff apply the new plan.
+- **A new export arrives.** Staff compare arrivals and orders entered during the day with new export records. They can keep an entry that is still missing or match it to its Primarius record so it counts once. ClaimFresh flags conflicts before staff apply the plan.
 - **A reply arrives by phone, text or email.** Staff can record a placement directly or paste a written reply and check the quantities before saving.
 - **A truck brings unexpected food or a new order comes in.** Staff can enter the change between exports. ClaimFresh updates the proposed placements.
 - **A partner’s capacity changes.** Staff can review response history and adjust limits. Existing offers and confirmed quantities stay in place.
@@ -55,7 +55,7 @@ Claude can interpret driver notes and partner replies, answer questions about th
 
 ## Before a pilot
 
-ClaimFresh reads [CSV exports](data/README.md) and saves placement records locally. It does not write to Primarius, change Samsara routes or send messages. The partner reply page currently runs locally. A pilot needs a hosted reply page, an approved messaging channel and a process for reconciling staff entries with the next Primarius export.
+ClaimFresh reads [CSV exports](data/README.md) and saves placement records locally. It does not write to Primarius, change Samsara routes or send messages. The partner reply page currently runs locally. A pilot needs a hosted reply page, an approved messaging channel and a staff procedure for resolving conflicting records.
 
 [Operating guide](rescue/README.md) · [API setup and data sharing](rescue/README.md#turning-claude-on) · [Offer workflow](rescue/adaptive-offers.md)
 

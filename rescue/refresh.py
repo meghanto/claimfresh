@@ -12,6 +12,7 @@ import copy
 import hashlib
 import hmac
 import io
+import json
 import secrets
 import shutil
 import tempfile
@@ -199,6 +200,53 @@ def stage_uploads(uploads: list[tuple[str, bytes]], parent: str | Path | None = 
     return StagedExports(root, tuple(summaries), inventory_day)
 
 
+def reconcile(app, candidate, added, protected, choices, blockers):
+    """Only retire a local record after staff identify its new export counterpart."""
+    rows, used, retired = [], set(), set()
+    old_orders = {t["order_no"] for trips in app.base_trips.values() for t in trips}
+    for kind in ("incoming", "orders"):
+        for local in app.state[kind]:
+            key = local["id"]
+            matches = {}
+            if kind == "incoming":
+                label = f'{key} · {local["item"]} · {local["on_hand"]} cases · {local["storage"]}'
+                if key not in protected:
+                    for p in added:
+                        if (p["storage"], p["category"], p["on_hand"]) == (
+                                local["storage"], local["category"], local["on_hand"]):
+                            matches[p["id"]] = f'{p["id"]} · {p["item"]} · {p["location"]} · {p["received"]}'
+                else:
+                    label += " · Local decisions attached. Keep only if absent from the export."
+            else:
+                pid = local["partner_id"]
+                label = f'{key} · {pid} · {local["kind"]} · {local["day"]} {local["time"]}'
+                if pid not in candidate.world["partners"]:
+                    blockers.append(f"{pid} has a local order but is missing from the partner export.")
+                for trip in candidate.base_trips.get(pid, []):
+                    number = trip["order_no"]
+                    if (number and number not in old_orders and trip["kind"] == local["kind"]
+                            and trip["day"].isoformat() == local["day"]):
+                        matches[number] = f'{number} · {pid} · {trip["time"]} · {trip["status"]}'
+            rows.append({"id": key, "label": label, "matches": matches})
+            target = choices.get(key)
+            if target == "keep":
+                continue
+            if not target:
+                continue
+            if target not in matches or target in used:
+                raise RefreshError("Choose a different eligible export record for each local entry.")
+            used.add(target)
+            retired.add(key)
+            candidate.log(f"Staff matched {label} to {target}. The export now supplies this record.")
+        candidate.state[kind] = [r for r in candidate.state[kind] if r["id"] not in retired]
+    if set(choices) - {r["id"] for r in rows}:
+        raise RefreshError("Local entries changed. Check the exports again.")
+    if any(not choices.get(r["id"]) for r in rows):
+        blockers.append("Review every local entry below, then check the exports again.")
+    candidate.compose_trips()
+    return rows
+
+
 def update_plan(app, payload, *, apply=False):
     """Rebuild from the exact previewed bytes under the app lock. Keep source exports intact."""
     app.keep_up()
@@ -221,7 +269,11 @@ def update_plan(app, payload, *, apply=False):
             dates = [_date(row["date"], "distribution calendar") for row in csv.DictReader(calendar)]
         if not min(dates) <= day <= max(dates):
             raise RefreshError("Choose a planning date within the distribution calendar.")
+        choices = payload.get("choices", {})
+        if not isinstance(choices, dict) or not all(isinstance(v, str) for v in choices.values()):
+            raise RefreshError("Review the local entries again.")
         digest = hmac.new(_PREVIEW_KEY, digestmod=hashlib.sha256)
+        digest.update(json.dumps(choices, sort_keys=True).encode())
         digest.update(f"{app.state['version']}:{day}".encode())
         for spec in SPECS:
             digest.update(hashlib.sha256((staged.directory / spec.filename).read_bytes()).digest())
@@ -240,12 +292,11 @@ def update_plan(app, payload, *, apply=False):
         if day != app.world["today"] and any(state[k] for k in
                 ("offers", "orders", "incoming", "manual", "dates", "locks", "rolled")):
             blockers.append("A different planning day needs a separate state file. Keep today’s records intact.")
-        if state["incoming"] or state["orders"]:
-            blockers.append("Reconcile locally entered arrivals and orders against the export before starting a new plan.")
-        held = {r["pallet_id"] for r in app.held_and_blocked()[0]}
-        protected = held | set(state["dates"]) | set(state["settings"].get("whole_pallet_ids", ()))
-        for lock in state["locks"].values():
-            protected.update(lock)
+        if new.keys() & {p["id"] for p in state["incoming"]}:
+            blockers.append("An export ID conflicts with a local arrival ID. Verify the pallet identifiers.")
+        protected = app.protected_pallets()
+        reviews = reconcile(app, candidate, [p for k, p in new.items() if k not in old],
+                            protected, choices, blockers)
         if changed & protected:
             blockers.append("Review changed pallets with local decisions: " + ", ".join(sorted(changed & protected)[:12]))
         for offer in state["offers"]:
@@ -266,7 +317,7 @@ def update_plan(app, payload, *, apply=False):
                     "changes": [f"{len(new.keys()-old.keys())} new, {len(old.keys()-new.keys())} removed, "
                                 f"{len(changed & old.keys() & new.keys())} updated pallets.",
                                 "Existing offers and staff decisions stay in place. Unsent proposals are recalculated."],
-                    "blockers": blockers, "token": token if not blockers else ""}
+                    "reviews": reviews, "blockers": blockers, "token": token if not blockers else ""}
         if blockers:
             raise RefreshError(blockers[0])
         candidate.state["snapshot"] = {"folder": staged.directory.name, "day": day.isoformat()}

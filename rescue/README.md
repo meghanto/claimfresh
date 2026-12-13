@@ -52,7 +52,9 @@ Use synthetic records only. In **Settings → Update exports**, choose inventory
 
 Previewing leaves the active plan alone. Applying saves a new local CSV folder next to the state file and remembers it on restart. The original exports remain intact. Keep the state file and its active folder together. **Reset day** clears local decisions and keeps the selected exports.
 
-If a held pallet or an active partner's schedule changes, review the affected decisions first. Locally entered orders and arrivals require manual reconciliation. For a new day, start with a separate state file, for example `python3 rescue/app.py --state /tmp/claimfresh-next-day.json --port 8784`. Keep the old state until outstanding placements have been reconciled.
+For each local arrival or order, verify the record in Primarius. If it is absent, choose **Keep local entry**. If the same shipment or order has appeared, select its new export ID. Arrival candidates share category, storage and case count. Order candidates share partner, date and pickup or delivery type. These similarities alone cannot establish a match. Check the exports again, then apply. Each export record can replace only one local entry.
+
+If an entry was split across records, has a conflicting reservation or has no suitable match, close the preview and reconcile it with staff. Keep existing placements intact. For a new day, start with a separate state file, for example `python3 rescue/app.py --state /tmp/claimfresh-next-day.json --port 8784`. Keep the old state until outstanding placements have been reconciled.
 
 Run all checks from the project root with `python3 -m unittest discover -s rescue`. Use `rescue/.venv/bin/python` in place of `python3` to include the offline Anthropic SDK check.
 
