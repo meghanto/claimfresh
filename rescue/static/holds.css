@@ -1,0 +1,19 @@
+.cf-holds{width:min(760px,94vw);box-sizing:border-box;padding:20px}
+.cf-holds h2,.cf-holds h3{margin:0}
+.cf-holds header{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.cf-holds .cf-form{display:grid;gap:12px}
+.cf-holds .cf-form textarea{width:100%;box-sizing:border-box;min-height:70px;font:inherit;padding:8px}
+.cf-holds .cf-form input:not([type=checkbox]){width:7em}
+.cf-holds .cf-form [role=alert]:empty{display:none}
+.cf-hold-table td{vertical-align:top;white-space:normal}
+.cf-hold-table td:first-child{width:22%}
+.cf-hold-table .btn{white-space:nowrap}
+.cf-hold-list details{margin-top:12px}
+.cf-hold-list .box{overflow:auto}
+.cf-hold-list .cf-hold-table{min-width:440px}
+.cf-hold-list small{display:block;overflow-wrap:anywhere}
+.cf-hold-list h3{margin:14px 0 6px}
+.cf-hold-list .cf-paper{display:none}
+@media print{.cf-hold-list .cf-paper{display:block}.cf-hold-list tr{break-inside:avoid}}
+.cf-holds blockquote{margin:10px 0;border-left:3px solid var(--blue);padding-left:12px}
+@media print{.cf-hold-list details,.cf-hold-list .noprint{display:none}.cf-hold-list .box{overflow:visible}}

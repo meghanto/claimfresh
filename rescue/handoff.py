@@ -165,6 +165,8 @@ def _eligible(app, transfer):
         sig = _offer_key(item["partner_id"], item["lines"])
         if sig in actual:
             skipped.append({"offer": item["transfer_id"], "reason": "Already recorded in this ClaimFresh state."})
+        elif sig in proposed and proposed[sig].get("order_hold"):
+            skipped.append({"offer": item["transfer_id"], "reason": "Resolve the order hold before approving this add-on."})
         elif sig not in proposed or item["partner_id"] in current["lock_errors"]:
             skipped.append({"offer": item["transfer_id"], "reason": "This offer no longer matches the current plan."})
         elif any(o["partner_id"] == item["partner_id"] and o["status"] in ("sent", "accepted", "confirmed")

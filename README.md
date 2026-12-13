@@ -10,7 +10,9 @@ ClaimFresh subtracts cases already committed to orders and prioritizes pallets a
 
 When a product and label date match the [Houston Food Bank donation guidelines](p1-extras/docs/hfb_donation_guidelines.md), the guideline sets the cutoff. If the date is missing or the category has no matching rule, ClaimFresh flags the estimate for staff review. Pallets past cutoff stay out of offers.
 
-**Loading checks** puts cases already committed to orders first. Staff can print the list, check labels at the rack and initial each row after reviewing the order in Primarius. Frozen food without a recorded label date stays out of offers. For products that must stay together, staff can mark a pallet **Require whole pallet** in Inventory.
+**Loading checks** puts today’s order conflicts and committed pallets at or past cutoff first. Staff can assign a follow-up, record what they verified in Primarius and print or download open checks. Resolving a check leaves inventory and cutoffs unchanged. Frozen food without a recorded label date stays out of offers.
+
+Use the search box on **Today** to find an order, partner, food or pallet. Type `rack:C-15-3` to find offers at a rack or `status:unplaced` to find food that still needs a home. Open a result to review it without leaving the queue.
 
 ## From offer to warehouse
 

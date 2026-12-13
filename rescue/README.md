@@ -60,6 +60,12 @@ Run all checks from the project root with `python3 -m unittest discover -s rescu
 
 ### Review and hand off a shift
 
+On **Today**, search by order number, partner, food, storage or rack. For example, `order:SO900430` opens a freezer conflict for nine picked cases. Only orders requested for the planning day appear in order search. Driver windows and checkout preferences are shown together for context. A time difference alone does not block the order.
+
+Open **Loading checks** to assign initials and save a follow-up. Frozen cases released or picked despite a freezer restriction block add-ons to that order until staff verify the outcome. Blank release quantities require review without implying that anything was picked. Include the order lines export with storage and quantity columns to enable those checks.
+
+Record the action taken and check the verification box before marking a review resolved. A change to the underlying evidence reopens the review. Reopening an order hold also hides its confirmed add-ons from the pull sheet while staff investigate. Committed pallet counts do not identify a particular order. Verify that link in Primarius. Use **Open checks CSV** for the outstanding list or **Warehouse print view** for a paper copy.
+
 Open **Tools → Morning summary → Distribution gaps** to find food whose last matching distribution falls before its cutoff or has no match. This view uses the current planning window, staff date adjustments and the same trip and storage checks as Today. It excludes cases on orders, held for partners or already placed. Staff still verify capacity. **Mobile markets** lists upcoming events to discuss with Programs.
 
 **Order comments** matches bread, milk and produce requests in English or Spanish. Clear the matches filter to see other comments. A confirmed order, placeholder or warehouse addition calls for checking the original order. A blank line result leaves the outcome unknown. Freezer restrictions in the loaded order comments exclude frozen proposals for that partner until the source is reviewed and corrected.

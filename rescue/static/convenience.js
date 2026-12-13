@@ -23,51 +23,14 @@
   }
   function prefs() { return Object.assign({text:false, spacing:false, contrast:false}, safeGet()); }
 
-  function queueSearch() {
-    const list = document.getElementById('worklist');
-    if (!list) return;
-    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const jobs = Array.from(list.querySelectorAll('.job'));
-    let visible = 0;
-    jobs.forEach(job => {
-      const match = words.every(word => searchText(job).includes(word));
-      job.classList.toggle('cf-hidden-job', !match);
-      if (match) visible++;
-    });
-    list.querySelectorAll('h3').forEach(heading => {
-      let item = heading.nextElementSibling, any = false;
-      while (item && item.tagName !== 'H3') { if (item.matches('.job') && !item.classList.contains('cf-hidden-job')) any = true; item = item.nextElementSibling; }
-      heading.hidden = !any;
-    });
-    let empty = list.querySelector('.cf-queue-empty');
-    if (!visible && jobs.length) {
-      if (!empty) { empty = document.createElement('p'); empty.className = 'cf-queue-empty'; list.append(empty); }
-      if (!empty.textContent) empty.textContent = 'No offers match this search.';
-    } else if (empty) empty.remove();
-  }
-  function searchText(job) {
-    let text = job.textContent.toLowerCase();
-    // The visible queue remains compact. Its search index includes the pallet,
-    // item and rack details that a coordinator commonly has in hand.
-    try {
-      const id = job.dataset.id;
-      const offer = [...S.proposed, ...S.offers].find(item => (item.id || item.partner_id) === id);
-      if (!offer) return text;
-      const pallets = new Map((S.pallets || []).map(pallet => [pallet.id, pallet]));
-      offer.lines.forEach(line => {
-        const pallet = pallets.get(line.pallet_id) || {};
-        text += ' ' + [line.item, line.pallet_id, pallet.location, pallet.item].filter(Boolean).join(' ').toLowerCase();
-      });
-    } catch (_) { /* Queue search still works before application data is ready. */ }
-    return text;
-  }
+  function queueSearch() { window.cfSearchFilter?.(query); }
   function queueTools() {
     const top = document.getElementById('worktop');
     const list = document.getElementById('worklist');
     if (!top || !list || top.querySelector('.cf-queue-tools')) return;
     const tools = document.createElement('div');
     tools.className = 'cf-queue-tools';
-    tools.innerHTML = '<label for="cf-queue-search">Find an offer, food, pallet or town<input id="cf-queue-search" type="search" autocomplete="off" placeholder="Search today’s queue"></label><button type="button" class="btn small" data-cf-clear>Clear</button>';
+    tools.innerHTML = '<label for="cf-queue-search">Search today’s desk<input id="cf-queue-search" type="search" autocomplete="off" placeholder="Order, food, rack or partner"></label><button type="button" class="btn small" data-cf-clear>Clear</button>';
     top.append(tools);
     const field = tools.querySelector('input');
     field.value = query;

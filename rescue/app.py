@@ -29,6 +29,7 @@ import review
 import communications
 import access
 import handoff
+import holds
 import offline
 
 HERE = Path(__file__).resolve().parent
@@ -84,6 +85,7 @@ class App:
     def load_exports(self):
         """Read the exports. Called at the start and again whenever a file in data/ changes."""
         self.world = engine.load(self.data_dir, self.today)
+        holds.load(self)
         retail = [p for p in self.world["pallets"] if p["source"] == "Retail rescue" and p["lb_case"] > 0]
         by_cat = defaultdict(list)
         for p in retail or self.world["pallets"]:
@@ -416,7 +418,7 @@ class App:
                       "use_by": self.use_by(by_id[ln["pallet_id"]])[0],
                       "verify_rule": self.basis_kind(by_id[ln["pallet_id"]]) == "label",
                       "estimated": self.basis_kind(by_id[ln["pallet_id"]]) == "estimate"} for ln in o["lines"]]
-            offers.append({**o, "lines": lines})
+            offers.append({**o, "lines": lines, "order_hold": holds.blocked(self, o)})
 
         lbs = {"proposed": 0, "offered": 0, "accepted": 0, "manual": 0, "none": 0}
         cases = dict(lbs)
@@ -457,7 +459,7 @@ class App:
 
         sheet = []
         for o in self.state["offers"]:
-            if o["status"] == "confirmed" and not self.past_cutoff(o):
+            if o["status"] == "confirmed" and not self.past_cutoff(o) and not holds.blocked(self, o):
                 for ln in o["lines"]:
                     if ln["accepted"]:
                         p = by_id.get(ln["pallet_id"]) or next(
@@ -501,6 +503,9 @@ class App:
             "markets": review.markets(self),
             **communications.build(self.world, offers, self.data_dir, self.state["settings"]["look_ahead"], pallets),
             "checks": checks, "export_day": today.isoformat(),
+            "today_orders": holds.orders(self), "holds": holds.build(self, checks),
+            "has_order_lines": self.has_lines,
+            "partner_towns": {pid: p["town"] for pid, p in self.world["partners"].items()},
             "conflicts": conflicts,
             "capacity": {pid: pv["cap_all"] for pid, pv in pl["view"].items()},
             "reserved": self.reserved_summary(),
@@ -518,7 +523,7 @@ class App:
             "locks": self.state["locks"], "lock_errors": pl["lock_errors"],
             "compare": pl["compare"], "pallets": pallets,
             "past": [self.pallet_json(p) for p in pl["past"]],
-            "proposed": offers, "offers": [dict(o, past_cutoff=self.past_cutoff(o), revision=shared.revision(o))
+            "proposed": offers, "offers": [dict(o, past_cutoff=self.past_cutoff(o), order_hold=holds.blocked(self, o), revision=shared.revision(o))
                                               for o in reversed(self.state["offers"])],
             "incoming": [self.pallet_json(p) for p in self.state["incoming"]],
             "learned": learned, "sheet": sheet, "log": list(reversed(self.state["log"]))[:40],
@@ -565,7 +570,7 @@ class App:
         if review_version is not None and review_version != current["version"]:
             return None
         group = next((o for o in current["proposed"] if o["partner_id"] == partner_id), None)
-        if group is None or partner_id in current["lock_errors"]:
+        if group is None or group["order_hold"] or partner_id in current["lock_errors"]:
             return None
         return self._approve_group(group, base_url)
 
@@ -647,6 +652,8 @@ class App:
         return True
 
     def set_status(self, offer, status):
+        if status == "confirmed" and holds.blocked(self, offer):
+            return False
         if status == "confirmed" and not (offer.get("transport_confirmed") and offer.get("receiving_confirmed")):
             return False
         ok = {"confirmed": ("accepted",), "expired": ("sent",), "cancelled": ("sent", "accepted")}[status]
@@ -726,6 +733,7 @@ class App:
         return True
 
     def reset(self):
+        self.state.pop("hold_reviews", None)
         self.state.update({"seq": 0, "offers": [], "incoming": [], "log": [], "dates": {}, "manual": [], "rolled": {},
                            "orders": [], "locks": {},
                            "settings": dict(engine.DEFAULTS)})
@@ -804,7 +812,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({"error": "not found"}, 404)
         name = {"/": "index.html", "/partner": "partner.html"}.get(path)
         if path in ("/operations.js", "/operations.css", "/convenience.js", "/convenience.css", "/exports.js",
-                    "/desk-tools.js", "/desk-tools.css", "/communications.js", "/shared.js", "/handoff.js", "/staff.css"):
+                    "/desk-tools.js", "/desk-tools.css", "/communications.js", "/shared.js", "/handoff.js", "/staff.css",
+                    "/holds.js", "/holds.css", "/search.js", "/search.css"):
             kind = "text/css" if path.endswith(".css") else "text/javascript"
             return self.send((STATIC / path[1:]).read_bytes(), kind=kind + "; charset=utf-8")
         if name and (STATIC / name).exists():
@@ -845,6 +854,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def post(self):
         parts = self.path.split("?")[0].strip("/").split("/")
+        if parts == ["api", "holds"]:
+            data = self.body()
+            with LOCK:
+                result = holds.update(self.app, data)
+            return self.send(result, 200 if result.get("ok") else 409)
         if parts == ["api", "language"]:
             data = self.body()
             with LOCK:

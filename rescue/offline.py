@@ -18,7 +18,7 @@ def snapshot(view, plan_id=""):
     racks = {p["id"]: p["location"] for p in view["pallets"]}
     for proposed, source in ((True, view.get("proposed", [])), (False, view.get("offers", []))):
         for offer in source:
-            if offer.get("past_cutoff") or offer.get("status") in ("cancelled", "expired", "declined"):
+            if offer.get("order_hold") or offer.get("past_cutoff") or offer.get("status") in ("cancelled", "expired", "declined"):
                 continue
             draft = drafts.get(offer["partner_id"], {})
             offers.append({

@@ -217,6 +217,8 @@ header [data-act=settings]{background:transparent;color:#fff;border:1px solid #a
 <link rel="stylesheet" href="/convenience.css">
 <link rel="stylesheet" href="/desk-tools.css">
 <link rel="stylesheet" href="/staff.css">
+<link rel="stylesheet" href="/holds.css">
+<link rel="stylesheet" href="/search.css">
 <meta name="cf-csrf" content="">
 </head>
 <body>
@@ -465,7 +467,7 @@ function conflictPanel(){
   return `<details class="note conflicts"><summary>${count} committed cases on ${rows.length} pallets past planning cutoff · Review in Primarius</summary>
     <p class="small">These cases already belong to orders and are excluded from proposals. Verify the dates and check for substitutions in Primarius. An estimate needs a label check.</p>
     <div class="box"><table><tr><th>Pallet</th><th>Food</th><th>Location</th><th>Committed</th><th>Cutoff source</th></tr>
-    ${rows.map(p=>`<tr><td>${esc(p.id)}</td><td>${esc(p.item)}</td><td>${esc(p.location)}</td><td>${n(p.promised)}</td><td>${esc(p.basis)}</td></tr>`).join('')}</table></div></details>`;
+    ${rows.map(p=>`<tr><td>${holdButton('pallet:'+p.id,p.id)}</td><td>${esc(p.item)}</td><td>${esc(p.location)}</td><td>${n(p.promised)}</td><td>${esc(p.basis)}</td></tr>`).join('')}</table></div></details>`;
 }
 function openLimit(pid){
   const dlg=$('#capacity-editor'), limits=S.settings.surplus_limits||{};
@@ -821,7 +823,7 @@ function desk(){
   const cases=S.sheet.reduce((s,l)=>s+l.cases,0);
   const top=$('#worktop');
   top.innerHTML=`<div><h2>Today’s placements</h2><span>${S.proposed.length} to review · ${jobs.filter(j=>j.rank===4).length} waiting · ${finished.length} confirmed</span></div>
-  <div class="receipt" role="status">${receipt?`<b>✓ ${esc(receipt)}</b>`:`<button class="btn small quiet" data-tab="checks">Loading checks · ${S.checks.filter(p=>p.promised).length} on orders</button>`}</div>
+  <div class="receipt" role="status">${receipt?`<b>✓ ${esc(receipt)}</b>`:''}<button class="btn small quiet" data-open-holds>Loading checks · ${S.holds.filter(h=>isDueHold(h)&&h.status!=='resolved').length} priority</button></div>
   <button class="btn small" data-tab="sheet">Warehouse sheet · ${cases} cases</button>`;
   const list=$('#worklist');
   scrollQueue=list.scrollTop;
@@ -924,18 +926,19 @@ function drawFlow() {
     <p class="small">Plan time <b>${esc(S.plan_time)}</b> · Reply by <b>${esc(o.answer_by||o.respond_by)}</b></p>
     <p>${esc(o.trip?.text||o.trip_text)}</p>
     ${orderContext(o,accepted?took:total,accepted)}
+    ${holdAlert(o)}
     <div style="overflow:auto">${lineTable(o.lines,accepted||o.status==='confirmed')}</div>
     ${proposed ? `<button class="btn quiet small" data-product="${esc(o.partner_id)}">Pallet details</button>
     <button class="btn quiet small" data-draft-partner="${esc(o.partner_id)}">Review draft</button>` : decisionControls(o)}
     ${proposed ? `<div class="row">${action('edit','Adjust cases')}${o.locked ? '<span class="chip good">Locked</span>'+action('unlock','Unlock and replan'):''}</div>
     ${flow.feedback ? `<p class="small" role="status">${esc(flow.feedback)}</p>` : ''}` : ''}
-    ${proposed ? '<p class="small">Check available cases, product condition and partner capacity. Approval creates a draft. Staff send it separately.</p>'+action('approve',o.trip.order?.order_no?'Approve and draft add-on':'Approve and draft offer',true) : ''}
+    ${proposed && !o.order_hold ? '<p class="small">Check available cases, product condition and partner capacity. Approval creates a draft. Staff send it separately.</p>'+action('approve',o.trip.order?.order_no?'Approve and draft add-on':'Approve and draft offer',true) : ''}
     ${sent ? `<details><summary>Message to send</summary><textarea readonly class="msg">${esc(o.message)}</textarea></details>
     <p class="small">Share the draft manually. This local link works on this computer.</p>
     ${tab==='today' && workList().some(j=>j.key!==selected && j.rank<4) ? '<button class="btn small" data-act="flow-plan">Keep waiting · Review next offer</button>' : ''}
     <div class="row">${!flow.preview?action('preview','Open live partner page'):''}${action('expire','No reply: move on')}${action('cancel','Withdraw')}</div>` : ''}
     ${o.reply_note?`<p>Partner note · ${esc(o.reply_note)}</p>`:''}
-    ${accepted ? review+handoff(o, action) : ''}
+    ${accepted ? review+(o.order_hold?'':handoff(o, action)) : ''}
     ${!proposed&&!sent&&!accepted ? action('plan','See updated plan',true):''}`;
   if (proposed) {
     side.innerHTML=`<h3>Why this partner?</h3><button class="btn small" data-act="limit" data-id="${esc(o.partner_id)}">${o.partner_id in (S.settings.surplus_limits||{})?'Staff limit':'Estimated limit'} · ${n(S.capacity?.[o.partner_id])} lb · Edit</button><ul>${o.why.map(w=>'<li>'+esc(w)+'</li>').join('')}</ul><h3>Check before offering</h3>${o.lines.map(l=>{
@@ -1159,7 +1162,9 @@ document.addEventListener('change', async e => {
   if (t.id === 'now' && t.value) { await api('/api/settings', {plan_time: t.value}); t.blur(); await refresh(true); }
 });
 </script>
+<script src="/holds.js"></script>
 <script src="/convenience.js"></script>
+<script src="/search.js"></script>
 <script src="/desk-tools.js"></script>
 <script src="/communications.js"></script>
 <script src="/shared.js"></script>

@@ -36,12 +36,10 @@
 
   window.viewChecks = function viewChecks() {
     const rows = checkRows();
-    const committed = rows.filter(p => p.committed);
     const frozen = rows.filter(p => !p.committed && p.missingFrozen);
     const other = rows.filter(p => !p.committed && !p.missingFrozen);
     return `<section class="ops"><div class="row ops-title"><div><h1>Loading checks · ${e(S.today)}</h1><p class="dim">Resolve open-order cases first. A date estimate is not a food-safety decision.</p></div><span class="grow"></span>${print()}</div>
-      <div class="note"><b>Warehouse action.</b> Inspect the label and food condition, then confirm the quantity in Primarius. Keep these cases out of new offers until a staff member resolves the check.</div>
-      ${checkTable(committed, 'Committed to an order', 'These cases are already promised. Verify substitutions or placement in Primarius before loading.')}
+      ${holdList()}
       ${checkTable(frozen, 'Frozen food without a recorded label date', 'Do not release from this list until a staff member reads the label and confirms the applicable rule.')}
       ${checkTable(other, 'Estimated or past-cutoff dates', 'Past-cutoff food remains off offers. An estimate can only be shortened after a label check.')}
       ${rows.length ? '' : '<div class="box"><p>No loading checks are currently flagged.</p></div>'}</section>`;
