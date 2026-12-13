@@ -83,7 +83,7 @@
         const note = document.createElement('span'); note.className = 'small dim'; note.textContent = 'Adds no recipient and sends nothing.'; actions.append(note);
       };
       update(); textarea.addEventListener('input', update);
-      container.append(actions);
+      textarea.after(actions);
     });
   }
   function decorate() { queueTools(); queueSearch(); accessibilityPanel(); messageActions(); }

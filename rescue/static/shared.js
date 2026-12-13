@@ -87,7 +87,7 @@ document.addEventListener('click',e=>{
 
         queue.shift();
         if(result.error) notice=pending.partner+' · '+result.error;
-        paint(notice||'Saved for everyone');
+        paint(notice||'Saved');
         if(notice)status.classList.add('attention');
       }
       await refresh(true);

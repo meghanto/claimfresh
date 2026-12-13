@@ -228,13 +228,14 @@ header [data-act=settings]{background:transparent;color:#fff;border:1px solid #a
   <div><h1>ClaimFresh</h1><div class="sub">Montgomery County Food Bank</div></div>
   <div class="grow"></div>
   <button id="day" data-act="settings" title="Change planning time"></button>
-  <button class="btn small" id="open-tools">Tools</button>
+
   <button class="btn small ask-toggle" data-act="ask-open" aria-controls="assistant" aria-expanded="false">Ask Claude</button>
   <button class="btn small" data-act="settings">Settings</button>
 </header>
 <button type="button" id="save-status" role="status" hidden></button>
 <dialog id="staff-tools" aria-label="Staff tools">
   <form method="dialog" class="row"><h2>Staff tools</h2><span class="grow"></span><button class="btn small">Close</button></form>
+  <div class="row" id="more-tabs"></div>
   <h3>Morning review</h3>
   <div class="row"><button class="btn small" data-tool="summary">Morning summary</button>
   <button class="btn small" data-tool="unplaced">Unplaced food</button>
@@ -270,7 +271,7 @@ header [data-act=settings]{background:transparent;color:#fff;border:1px solid #a
   <div id="cutoff-alert"></div>
   <div class="tiles" id="tiles"></div>
   <details class="weights noprint"><summary>Weight breakdown</summary><div class="meter" id="meter"></div></details>
-  <nav id="tabs"></nav>
+  <nav id="tabs" aria-label="Main"><span id="main-tabs"></span><button id="open-tools" aria-haspopup="dialog" aria-controls="staff-tools"><span aria-hidden="true">•••</span> More</button></nav>
   <section id="assistant" class="noprint" aria-label="Decision assistant" aria-live="polite"></section>
   <section id="desk" hidden><div id="worktop"></div><div id="workGrid"><aside id="worklist"></aside></div></section>
   <main id="view"></main>
@@ -279,6 +280,7 @@ header [data-act=settings]{background:transparent;color:#fff;border:1px solid #a
 <dialog id="flow" aria-labelledby="flow-title">
   <div class="flow-head"><b id="flow-title">ClaimFresh · Offer review</b><button class="btn small" data-act="flow-close">Close</button></div>
   <div id="flow-body"><section id="flow-info" aria-live="polite"></section><aside id="flow-side"></aside></div>
+  <div id="flow-next" hidden><span role="status"></span></div>
 </dialog>
 <script src="/operations.js"></script>
 <script src="/exports.js"></script>
@@ -358,8 +360,13 @@ function render() {
     <div class="legend">${parts.map(p => `<span><i style="background:${p[2]}"></i>${p[0]} <b>${n(p[1])} lb</b></span>`).join('')}</div>`;
   const tabs = [['today','Today',workList().length,'distribution-day'],['move', 'Inventory', N.pallets, 'short-date'], ['plan', 'Plan and offers', S.proposed.length + S.offers.filter(o => ['draft','sent'].includes(o.status)).length, 'message'],
     ['incoming', 'Trucks and orders', S.trucks.filter(t => !t.rolled_in).length + S.incoming.length + S.new_orders.length, 'truck'],
-    ['sheet', 'Warehouse sheet', S.sheet.length, 'warehouse-sheet'], ['learned', 'History', S.learned.length, 'partner']];
-  $('#tabs').innerHTML = tabs.map(t => `<button class="${(tab === t[0] || (t[0]==='sheet' && ['checks','calls'].includes(tab))) ? 'on' : ''}" data-tab="${t[0]}"><img src="/design/pictograms/${t[3]}.svg" alt="" onerror="this.style.display='none'">${t[1]} <span class="count">${t[2]}</span></button>`).join('');
+    ['sheet', 'Warehouse', S.sheet.length, 'warehouse-sheet'], ['learned', 'History', S.learned.length, 'partner']];
+  const navTab=['checks','calls'].includes(tab)?'sheet':tab;
+  const tabButton=([id,name,count,icon])=>`<button class="${navTab===id?'on':''}" ${navTab===id?'aria-current="page"':''} data-tab="${id}"><img src="/design/pictograms/${icon}.svg" alt="">${name} <span class="count">${count}</span></button>`;
+  const primary=['today','move','sheet'];
+  $('#main-tabs').innerHTML=tabs.filter(t=>primary.includes(t[0])).map(tabButton).join('');
+  $('#more-tabs').innerHTML=tabs.filter(t=>!primary.includes(t[0])).map(tabButton).join('');
+  $('#open-tools').classList.toggle('on',!primary.includes(navTab));
   renderAssistant();
   renderDesk();
   $('#view').innerHTML = {today:()=>'',move: viewMove, plan: viewPlan, incoming: viewIncoming, sheet:viewWarehouse, checks:viewChecks, calls:viewCalls, learned:viewLearned}[tab]?.() || '';
@@ -620,7 +627,7 @@ function viewPlan() {
       <b>${n(sum(o.lines))} cases · ${n(o.lbs)} lb</b></div>
     <ul>${o.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul>
     ${lineTable(o.lines)}
-    <div class="row"><button class="btn ${i === 0 ? 'primary' : ''}" data-act="approve" data-id="${esc(o.partner_id)}">Approve and draft the offer</button>
+    <div class="row"><button class="btn ${i === 0 ? 'primary' : ''}" data-act="approve" data-id="${esc(o.partner_id)}">Reserve ${n(o.lines.reduce((sum,line)=>sum+line.cases,0))} cases</button>
       <button class="btn small" data-act="review" data-id="${esc(o.partner_id)}">${o.locked ? 'Review locked cases' : 'Adjust cases'}</button><button class="btn small" data-act="ask-suggest" data-question="Why is ${esc(o.partner_id)} a proposed recipient?">Ask why this partner</button></div></div>`;
   const checks = S.offers.filter(o => o.status === 'accepted' && !o.past_cutoff).map((o, i) => `<div class="card">
     <div class="head mid">${pic('accepted', 'green')}<h3>${esc(o.partner_id)}</h3>
@@ -701,12 +708,12 @@ function viewPlan() {
         <tr><td><b>Total</b></td><td class="n"><b>${n(N.cases)}</b></td></tr></table>
         <p class="small dim" style="margin:0">These are offers, not acceptances.</p></div>
       <h2 style="margin-top:14px">Offers out (${S.offers.length})</h2>
-      ${out || '<p class="dim">No offers yet. Approve a proposed offer to draft its message and get the partner\'s link.</p>'}
+      ${out || '<p class="dim">No offers yet. Reserve cases to draft a message and get the partner\'s link.</p>'}
       ${none ? `<h2 class="withpic" style="margin-top:14px">${pic('no-home', 'red')} No home yet</h2><div class="box"><table><tr><th>Cutoff</th><th>Food</th><th class="n">Cases</th><th>Why</th><th>Overflow to Houston Food Bank?</th></tr>${none}</table></div>` : ''}
       ${rules}
     </div><div class="decide">
       <div class="row" style="margin:0 0 4px"><h2 style="margin:0">What you decide</h2><span class="grow"></span>
-        ${S.proposed.length ? `<button class="btn small" data-act="approveall">Approve all ${S.proposed.length}</button>` : ''}</div>
+        ${S.proposed.length ? `<button class="btn small" data-act="approveall">Reserve all ${S.proposed.length} offers</button>` : ''}</div>
       <p class="small dim" style="margin:0 0 8px">Approving drafts a message and the partner's link. Nothing is sent: you send it yourself.</p>
       ${checks ? `<p class="small" style="margin:0 0 6px"><b>Accepted · Confirm transport, receiving space and Primarius</b></p>${checks}` : ''}
       ${queue.length ? `<p class="small" style="margin:0 0 6px"><b>Proposed offers (${queue.length})</b> · the one that runs out first is on top</p>${queue.map(card).join('')}` : '<p class="dim">Nothing left to propose.</p>'}
@@ -736,7 +743,7 @@ function viewIncoming() {
     </div><div>
       <h2>Off the trucks: where it can go</h2>
       ${landed ? `<div class="box"><table><tr><th>Cutoff</th><th>Food</th><th>Where it can go</th></tr>${landed}</table></div>
-        <p class="small dim">Approve the offers on the "Plan and offers" tab. Trucks start moving at ${esc(S.trucks_start)} and take ${S.settings.load_minutes} minutes to load, so food for tomorrow's routes has to be staged before then.</p>`
+        <p class="small dim">Review offers in Today. Trucks start moving at ${esc(S.trucks_start)} and take ${S.settings.load_minutes} minutes to load, so food for tomorrow's routes has to be staged before then.</p>`
         : '<p class="dim">Nothing has rolled in yet.</p>'}
     </div></div>
     <div class="cols" style="margin-top:18px"><div class="card">
@@ -832,6 +839,10 @@ function workList(){
   return jobs.sort((a,b)=>a.rank-b.rank||a.due-b.due);
 }
 function desk(){
+  renderQueue();
+  placeNextAction();
+}
+function renderQueue(){
   const jobs=workList();
   const selectedJob=jobs.find(j=>j.key===selected)||jobs[0];
   const top=$('#worktop');
@@ -858,12 +869,12 @@ function desk(){
   const el=list.querySelector('[aria-pressed=true]');
   if(el && selectedJob.rank!==4){const offset=el.getBoundingClientRect().top-list.getBoundingClientRect().top;if(offset<40||offset+el.offsetHeight>list.clientHeight)list.scrollTop+=offset-45}
   if(!selectedJob){
-    selected='';flow=null;$('#flow-info').innerHTML='<h2>Queue complete</h2><p>Open the warehouse sheet to review confirmed placements.</p>';$('#flow-side').innerHTML='';return;
+    selected='';flow=null;$('#flow-info').innerHTML='<h2>Queue complete</h2><p>Open Warehouse to review confirmed placements.</p>';$('#flow-side').innerHTML='';return;
   }
   const {o,h,key}=selectedJob;
   if(h){
     selected=key;flow=null;
-    $('#flow-info').innerHTML=`<span class="chip crit">Loading check</span><h2>${esc(h.order_no||h.pallet_id)}</h2><p>${esc(h.detail||'Review this record before loading.')}</p><p class="small">${esc(h.action||'Check the source record and record the staff outcome.')}</p><button class="btn primary" data-hold="${esc(h.id)}">Resolve loading check</button>`;
+    $('#flow-info').innerHTML=`<span class="chip crit">Loading check</span><h2>${esc(h.order_no||h.pallet_id)}</h2><p>${esc(h.detail||'Review this record before loading.')}</p><p class="small">${esc(h.action||'Check the source record and record the staff outcome.')}</p><button class="btn primary" data-hold="${esc(h.id)}">Review loading check</button>`;
     $('#flow-side').innerHTML=`<h3>${esc(h.partner_id)} · ${h.cases} cases</h3>${h.comment?`<blockquote>${esc(h.comment)}</blockquote>`:''}<ul>${h.lines.map(l=>`<li data-verbatim>${esc(l)}</li>`).join('')}</ul>${orderDifferences(h.order_no)}`;return;
   }
   if(selected!==key||!flow){
@@ -874,7 +885,7 @@ function desk(){
     $('#flow-info').innerHTML=`<h2>${esc(o.partner_id)} · Past cutoff</h2><p>Review the affected pallet in Primarius. The partner link has closed.</p><button class="btn" data-act="flow-cancel">Withdraw offer</button>`;
     $('#flow-side').innerHTML='';return;
   }
-  drawFlow();
+  renderOffer();
 }
 function renderDesk(){
   const active=tab==='today';
@@ -908,20 +919,21 @@ function adjustmentForm(o, action) {
 }
 function handoff(o, action) {
   if ((S.fulfillment_started||[]).includes(o.id)) return '<p class="note">Warehouse work has started. Record any exception on the pull sheet before changing this placement.</p>';
-  if (o.transport_confirmed && o.receiving_confirmed) return `<p class="chip good">Transport and receiving space confirmed</p>${action('confirm',tab==='today'?'I checked Primarius · Confirm and continue':'I checked Primarius · Open warehouse sheet',true)}`;
+  if (o.transport_confirmed && o.receiving_confirmed) return `<p class="chip good">Transport and receiving space confirmed</p><p>Check the placement in Primarius before confirming.</p>${action('confirm',['delivery','truck'].includes(o.trip_kind)?'Confirm delivery':'Confirm pickup',true)}`;
   const mode={delivery:'Dispatch confirmed truck space and the stop',truck:'Dispatch confirmed the market drop and space',pickup:'Partner confirmed the scheduled pickup',extra:'Partner confirmed the extra trip',nextday:'Partner confirmed the pickup date'};
   return `<fieldset class="handoff"><legend>Before warehouse release</legend>
     <label class="check"><input type="checkbox" id="transport-ok" ${o.transport_confirmed?'checked':''}>${mode[o.trip_kind]||'Transport confirmed'}</label>
     <label class="check"><input type="checkbox" id="receiving-ok" ${o.receiving_confirmed?'checked':''}>Partner confirmed receiving space and storage</label>
-    </fieldset><button class="btn primary" data-act="flow-transport" disabled>Record checks</button>`;
+    </fieldset><button class="btn primary" data-act="flow-transport" disabled>Save checks</button>`;
 }
 function sendDraft(o, action) {
   if (!o.proposed_deadline) return '<p class="note warn">No reply window remains for this trip. Check the order or release the cases.</p>'+action('cancel','Discard draft');
   return `<div class="send-draft">
-    <textarea readonly class="msg" aria-label="Partner message">${esc(o.message)}</textarea>
+
     <div class="row"><label>Channel <select data-send-channel><option value="email">Email</option><option value="sms">Text message</option><option value="phone">Phone call</option><option value="other">Other</option></select></label>
     <span>Reply by <b>${esc(o.proposed_deadline)}</b></span></div>
-    <p class="small">Send the message yourself. Confirm below to activate the reply link.</p>
+    <textarea readonly class="msg" aria-label="Partner message">${esc(o.message)}</textarea>
+
     ${action('send','I sent this offer',true)} ${action('cancel','Discard draft')}</div>`;
 }
 function sentOfferActions(o, action) {
@@ -935,7 +947,48 @@ function sentOfferActions(o, action) {
 document.addEventListener('change',e=>{
   if (e.target.closest('.handoff')) $('[data-act="flow-transport"]').disabled=!($('#transport-ok').checked && $('#receiving-ok').checked);
 });
+// Use the space left after the header, even when text wraps or zoom changes.
+function sizeDesk() {
+  const grid=$('#workGrid');
+  if(!grid.offsetWidth) return;
+  const top=grid.getBoundingClientRect().top+window.scrollY;
+  grid.style.setProperty('--desk-top',Math.ceil(top)+'px');
+}
+const deskSize=new ResizeObserver(sizeDesk);
+for(const node of document.querySelectorAll('header,#tabs,#worktop,#assistant,#cutoff-alert')) deskSize.observe(node);
+window.addEventListener('resize',sizeDesk);
+function placeNextAction() {
+  const bar=$('#flow-next');
+  const stage=[selected,flow?.partner,flow?.offerId,$('#flow-info .btn.primary')?.dataset.act].join('/');
+  if(bar.dataset.stage!==stage){
+    bar.dataset.stage=stage;
+    $('#flow-info').scrollTop=0;
+    $('#flow-body').scrollTop=0;
+  }
+  const button=$('#flow-info .btn.primary')||$('#flow-info [data-decision="reply"]');
+  if(button?.dataset.decision==='reply') button.classList.add('primary');
+  bar.querySelector('button')?.remove();
+  bar.hidden=!button;
+  if(!button) return;
+  const hints={
+    'flow-approve':'Check stock, condition and capacity. Reserving creates a draft only.',
+    'flow-send':'Send it yourself first. This button activates the reply link.',
+    'flow-transport':'Check both boxes first. You’ll verify Primarius next.',
+    'flow-confirm':'Confirm only after checking Primarius. Adds the cases to Warehouse.',
+    'flow-expire':'Closes the link and releases the reserved cases.',
+    'flow-lock':'Keeps these quantities and updates other proposals.',
+    'flow-plan':'Returns to the updated plan.'
+  };
+  bar.querySelector('span').textContent=button.hasAttribute('data-hold')
+    ? 'Review the issue and record a follow-up or resolution.'
+    : button.dataset.decision==='reply'?'Waiting for a reply. Record one here if the partner calls.':hints[button.dataset.act]||'';
+  bar.append(button);
+}
 function drawFlow() {
+  renderOffer();
+  placeNextAction();
+}
+function renderOffer() {
   const info = $('#flow-info'), side = $('#flow-side');
   const o = flow.offerId ? S.offers.find(x=>x.id===flow.offerId) : S.proposed.find(x=>x.partner_id===flow.partner);
   const action = (key, label, primary=false) => `<button class="btn ${primary?'primary':'small'}" data-act="flow-${key}">${label}</button>`;
@@ -953,7 +1006,7 @@ function drawFlow() {
     return;
   }
   const total = o.lines.reduce((s,l)=>s+l.cases,0), took = o.lines.reduce((s,l)=>s+(l.accepted||0),0);
-  const title = proposed ? `Review ${total} cases for ${esc(o.partner_id)}` : draft ? `${esc(o.partner_id)} · Draft ready` : accepted ? `${esc(o.partner_id)} accepted ${took} of ${total} cases` :
+  const title = proposed ? `Review ${total} cases for ${esc(o.partner_id)}` : draft ? `${esc(o.partner_id)} · ${n(total)} ${total===1?'case':'cases'} reserved` : accepted ? `${esc(o.partner_id)} accepted ${took} of ${total} cases` :
     sent ? `${esc(o.partner_id)} · ${o.overdue?'Reply overdue':'Waiting for a reply'}` : `${esc(o.partner_id)} · ${STATUS[o.status][1]}`;
   const remaining = o.lines.filter(l=>l.accepted!=null && l.accepted<l.cases);
   const review = remaining.map(l=>{
@@ -962,11 +1015,12 @@ function drawFlow() {
     return `<p><b>${n(l.cases-l.accepted)} returned to planning</b> · ${esc(l.item)}<br>${others.length?'Current proposals for this pallet include '+others.slice(0,3).join(', '):'Check the updated plan for availability.'}${p?.unplaced?' '+n(p.unplaced.cases)+' cases still need a home.':''}</p>`;
   }).join('');
   const tripText=o.trip?.text||o.trip_text||'';
-  const label = proposed ? 'Review match' : draft ? 'Send reviewed draft' : sent ? (o.overdue?'Reply overdue':'Partner reply') : accepted ? 'Warehouse check' : 'Updated plan';
+  const label = proposed ? 'Review match' : draft ? 'Draft · Not sent' : sent ? (o.overdue?'Reply overdue':'Partner reply') : accepted ? 'Warehouse check' : 'Updated plan';
   info.innerHTML = `<span class="chip ${accepted?'good':'blue'}">${label}</span>
     <h2>${title}</h2><p>${esc(o.type)} · ${esc(o.town)}</p>
     ${proposed||sent?`<p class="small">Reply by <b>${esc(o.respond_by||o.answer_by)}</b></p>`:''}
     <p>${esc(tripText.replace(/ \(order already picked, so this is an add-on\)$/, ''))}</p>
+    ${draft ? sendDraft(o,action) : ''}
     ${orderContext(o,accepted?took:total,accepted)}
     ${holdAlert(o)}
     <div style="overflow:auto">${lineTable(o.lines,accepted||o.status==='confirmed')}</div>
@@ -974,8 +1028,8 @@ function drawFlow() {
     <button class="btn quiet small" data-draft-partner="${esc(o.partner_id)}">Review draft</button></div>` : decisionControls(o)}
     ${proposed ? `${o.locked ? '<span class="chip good">Locked</span>'+action('unlock','Unlock and replan'):''}
     ${flow.feedback ? `<p class="small" role="status">${esc(flow.feedback)}</p>` : ''}` : ''}
-    ${proposed && !o.order_hold ? '<p class="small">Check stock, condition and capacity. Approval reserves cases. You send the draft separately.</p>'+action('approve',o.trip.order?.order_no?'Approve draft add-on':'Approve draft offer',true) : ''}
-    ${draft ? sendDraft(o,action) : ''}
+    ${proposed && !o.order_hold ? action('approve',total===1?'Reserve 1 case':'Reserve '+n(total)+' cases',true) : ''}
+
     ${sent ? sentOfferActions(o,action) : ''}
     ${o.reply_note?`<p>Partner note · <span data-verbatim>${esc(o.reply_note)}</span></p>`:''}
     ${accepted ? review+(o.order_hold?'':handoff(o, action)) : ''}
@@ -987,7 +1041,7 @@ function drawFlow() {
     }).join('')}`;
   } else if (flow.preview && (sent||accepted)) {
     if (!side.querySelector('iframe')) side.innerHTML=`<h3>Partner view · live reply</h3><iframe title="Partner reply" src="/partner?t=${encodeURIComponent(o.token)}"></iframe>`;
-  } else side.innerHTML = draft ? '<h3>Before sending</h3>Review the food, channel and deadline. ClaimFresh records when staff say the offer was sent.' : accepted ? '<h3>Before loading</h3>Verify the accepted quantities against Primarius. Confirm only after the check.' :
+  } else side.innerHTML = draft ? '<h3>Before sending</h3>Review the message. Open an email or text draft, add the recipient and send it, or call the partner. Then select “I sent this offer” to open the reply link.' : accepted ? '<h3>Before loading</h3>Verify the accepted quantities against Primarius. Confirm only after the check.' :
     sent ? '<h3>Waiting for the partner</h3>Replies appear here automatically. If the deadline passes, release the hold or extend it after notifying the partner.' : '<h3>Plan recalculated</h3>Review the remaining proposals before sending another offer.';
 }
 async function flowAction(key) {
@@ -1077,7 +1131,7 @@ async function flowAction(key) {
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-tab],[data-act]');
   if (!t) return;
-  if (t.dataset.tab) { tab = t.dataset.tab; history.replaceState(null, '', '#' + tab); return render(); }
+  if (t.dataset.tab) { $('#staff-tools').close(); tab = t.dataset.tab; history.replaceState(null, '', '#' + tab); return render(); }
   const act = t.dataset.act, id = t.dataset.id;
   if (busy && (act?.startsWith('flow-')||act==='pick-job')) return;
   busy = true;
@@ -1142,7 +1196,10 @@ document.addEventListener('click', async e => {
       await askPlan(t.dataset.question); return;
     }
     if (act === 'approve') await api('/api/offers', {partner_id: id});
-    else if (act === 'approveall') { for (const o of S.proposed) await api('/api/offers', {partner_id: o.partner_id}); }
+    else if (act === 'approveall') {
+      if(!confirm('Reserve cases for all proposed offers? This creates drafts without contacting partners.')) return;
+      for (const o of S.proposed) await api('/api/offers', {partner_id: o.partner_id});
+    }
     else if (['confirm', 'expire', 'cancel'].includes(act)) await api(`/api/offers/${id}/${act}`, {});
     else if (act === 'replytoggle') { replyOpen[id] = !replyOpen[id]; return render(); }
     else if (act === 'reply') {
