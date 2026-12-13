@@ -1,11 +1,10 @@
 """Session undo preserves later replies, IDs and the audit trail."""
-import copy
 from pathlib import Path
 import tempfile
 import unittest
 
 from app import App
-from history import History, action
+from history import History, action, snapshot
 
 
 class EditHistoryTest(unittest.TestCase):
@@ -16,20 +15,20 @@ class EditHistoryTest(unittest.TestCase):
         self.history = History()
 
     def draft(self):
-        before = copy.deepcopy(self.app.state)
+        before = snapshot(self.app)
         offer = self.app.approve("P-040", "http://localhost")
-        self.history.record("tab", before, "draft", self.app)
+        self.history.record(before, "draft", self.app)
         return offer
 
     def move(self, direction):
-        return self.history.move("tab", {"version": self.history.version, "direction": direction}, self.app)
+        return self.history.move({"version": self.history.version, "direction": direction}, self.app)
 
     def test_multiple_edits_and_branch_after_undo(self):
         offer = self.draft()
-        before = copy.deepcopy(self.app.state)
+        before = snapshot(self.app)
         offer["message"] = "Edited"
         self.app.save()
-        self.history.record("tab", before, "message edit", self.app)
+        self.history.record(before, "message edit", self.app)
         self.assertEqual(self.move("undo")["undo"], "draft")
         self.assertNotEqual(self.app.state["offers"][0]["message"], "Edited")
         self.assertEqual(self.move("undo")["redo"], "draft")
@@ -49,7 +48,35 @@ class EditHistoryTest(unittest.TestCase):
         self.assertIn("error", self.move("undo"))
         self.assertEqual(self.app.state["offers"][0]["status"], "sent")
 
-    def test_external_actions_are_not_reversible(self):
-        for route in ["api/fulfillment", "api/reset", "api/offer/token", "api/handoff/apply"]:
-            self.assertIsNone(action(route.split("/"), {}, self.app))
-        self.assertIsNone(action(["api","settings"], {"plan_time":"09:00"}, self.app))
+
+    def test_reset_can_be_reversed_without_reusing_an_offer_id(self):
+        offer = self.draft()
+        before = snapshot(self.app)
+        self.app.reset()
+        self.history.record(before, "reset", self.app)
+        self.move("undo")
+        self.assertEqual(self.app.state["offers"][0]["id"], offer["id"])
+        self.assertGreaterEqual(self.app.state["seq"], before[0]["seq"])
+        self.move("redo")
+        self.assertFalse(self.app.state["offers"])
+
+    def test_automatic_clock_ticks_preserve_history(self):
+        self.draft()
+        self.app.state["settings"]["plan_time"] = "07:01"
+        self.app.save(clock_tick=True)
+        self.assertEqual(self.history.sync(self.app)["undo"], "draft")
+        self.assertEqual(self.move("undo")["redo"], "draft")
+
+    def test_recorded_actions_are_reversible(self):
+        for route in ["api/fulfillment", "api/reset", "api/offer/token/respond",
+                      "api/handoff/apply", "api/exports/apply", "api/trucks/driver/in"]:
+            self.assertTrue(action(route.split("/"), {}, self.app))
+        self.assertEqual(action(["api","settings"], {"plan_time":"09:00"}, self.app), "clock change")
+        offer = self.draft()
+        before = snapshot(self.app)
+        self.assertTrue(self.app.mark_sent(offer, "sms", self.app.proposed_deadline(offer)))
+        self.history.record(before, "send record", self.app)
+        self.assertEqual(self.move("undo")["redo"], "send record")
+        self.assertEqual(self.app.state["offers"][0]["status"], "draft")
+        self.move("redo")
+        self.assertEqual(self.app.state["offers"][0]["status"], "sent")

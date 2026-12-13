@@ -84,7 +84,7 @@ document.addEventListener('click',e=>{
         if(response.status===401){location.reload();return;}
         if(response.status>=500)throw Error();
         result=await response.json();
-        window.cfHistory?.record(response);
+
         queue.shift();
         if(result.error) notice=pending.partner+' · '+result.error;
         paint(notice||'Saved for everyone');

@@ -18,6 +18,7 @@ import statistics
 import threading
 from collections import defaultdict
 from datetime import datetime
+from zoneinfo import ZoneInfo
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -117,6 +118,10 @@ class App:
         self.world["trips"] = trips
         self._cache = (None, None)
 
+    @staticmethod
+    def local_time():
+        return datetime.now(ZoneInfo("America/Chicago")).strftime("%H:%M")
+
     def keep_up(self):
         """Keep planning: pick up a changed export, and follow the clock if asked."""
         if self.stamps() != self.seen:
@@ -128,10 +133,10 @@ class App:
             self.log(f"A new export was loaded: {orders} new orders and {pallets} new pallets. The plan was redone.")
             self.save()
         if self.state["settings"].get("follow_clock"):
-            now = datetime.now().strftime("%H:%M")
+            now = self.local_time()
             if now != self.state["settings"]["plan_time"]:
                 self.state["settings"]["plan_time"] = now
-                self.save()
+                self.save(clock_tick=True)
 
     def no_home(self):
         return sum(u["cases"] for u in self.plan()["unplaced"].values())
@@ -218,14 +223,17 @@ class App:
 
     # ---------------------------------------------------------------- state
 
-    def save(self):
+    def save(self, clock_tick=False):
+        base = getattr(self, "clock_base", self.state["version"])
         self.state["version"] += 1
+        self.clock_base = base if clock_tick else self.state["version"]
+        self.clock_end = self.state["version"]
         tmp = self.state_path.with_suffix(self.state_path.suffix + ".tmp")
         tmp.write_text(json.dumps(self.state, indent=1))
         tmp.replace(self.state_path)
 
     def log(self, text, partner_id=""):
-        self.state["log"].append({"at": datetime.now().strftime("%H:%M"), "text": text, "partner_id": partner_id})
+        self.state["log"].append({"at": self.local_time(), "text": text, "partner_id": partner_id})
 
     def next_id(self, prefix):
         self.state["seq"] += 1
@@ -606,7 +614,7 @@ class App:
     def minutes_left(self, offer):
         due = clock_minutes(offer["respond_by"])
         now = engine.minutes(self.state["settings"]["plan_time"])
-        if offer.get("sent_day") and self.state["settings"]["follow_clock"] and offer["sent_day"] != datetime.now().date().isoformat():
+        if offer.get("sent_day") and self.state["settings"]["follow_clock"] and offer["sent_day"] != datetime.now(ZoneInfo("America/Chicago")).date().isoformat():
             return 0
         return due - now if due is not None and now is not None else None
 
@@ -621,7 +629,7 @@ class App:
         if now is None or limit is None or now >= limit or self.past_cutoff(offer) or holds.blocked(self, offer):
             return ""
         extension = offer["status"] == "sent"
-        if extension and offer.get("sent_day") and settings["follow_clock"] and offer["sent_day"] != datetime.now().date().isoformat():
+        if extension and offer.get("sent_day") and settings["follow_clock"] and offer["sent_day"] != datetime.now(ZoneInfo("America/Chicago")).date().isoformat():
             return ""
         if extension and not self.overdue(offer):
             return ""
@@ -650,7 +658,7 @@ class App:
             return False
         now = self.state["settings"]["plan_time"]
         offer.update(status="sent", channel=channel, sent_at=now, respond_by=due,
-                     sent_day=datetime.now().date().isoformat())
+                     sent_day=datetime.now(ZoneInfo("America/Chicago")).date().isoformat())
         offer["message"] = self.message(offer, offer["base_url"])
         self.log(f"Staff recorded contact by {channel} at {now}. Reply due by {due}.", offer["partner_id"])
         self.save()
@@ -820,10 +828,10 @@ class Handler(BaseHTTPRequestHandler):
         return self.server.edits
 
     def track_edit(self, parts, data):
-        owner = self.headers.get("X-ClaimFresh-Tab", "")
-        label = history.action(parts, data, self.app) if owner else None
+        label = history.action(parts, data, self.app)
         if label:
-            self.pending_edit = owner, copy.deepcopy(self.app.state), label
+            self.edits.sync(self.app)
+            self.pending_edit = history.snapshot(self.app), label
 
     app = None
     access_settings = access.Settings("", "", "", "")
@@ -836,9 +844,8 @@ class Handler(BaseHTTPRequestHandler):
         self.pending_edit = None
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
         self.send_response(status)
-        if pending and status == 200 and self.app.state["version"] != pending[1]["version"]:
-            info = self.edits.record(*pending, self.app)
-            self.send_header("X-ClaimFresh-History", json.dumps(info))
+        if pending and status == 200 and self.app.state["version"] != pending[0][0]["version"]:
+            self.edits.record(*pending, self.app)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", f"max-age={keep}" if keep else "no-store")
@@ -891,7 +898,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_response(304)
                     self.end_headers()
                     return
-                return self.send(self.app.view())
+                return self.send({**self.app.view(), "edits": self.edits.sync(self.app)})
             if path.startswith("/api/offer/"):
                 self.app.keep_up()
                 o = self.app.find(token=path.split("/")[3])
@@ -950,13 +957,13 @@ class Handler(BaseHTTPRequestHandler):
             data = self.body()
             with LOCK:
                 self.app.keep_up()
-                result = self.edits.move(self.headers.get("X-ClaimFresh-Tab"),
-                                                data if isinstance(data, dict) else {}, self.app)
+                result = self.edits.move(data if isinstance(data, dict) else {}, self.app)
                 return self.send(result, 409 if "error" in result else 200)
         if parts == ["api", "fulfillment"]:
             data = self.body()
             with LOCK:
                 self.app.keep_up()
+                self.track_edit(parts, data)
                 result = fulfillment.update(self.app, data)
             return self.send(result, 200 if result.get("ok") else 409)
         if parts == ["api", "holds"]:
@@ -988,6 +995,7 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     if parts[-1] == "preview":
                         return self.send(handoff.preview_import(*args))
+                    self.track_edit(parts, data)
                     return self.send(handoff.apply_import(*args, data.get("token"), self.base_url()))
                 except handoff.HandoffError as err:
                     return self.send({"error": str(err)}, 409)
@@ -997,6 +1005,8 @@ class Handler(BaseHTTPRequestHandler):
             payload = self.body()
             with LOCK:
                 try:
+                    self.app.keep_up()
+                    self.track_edit(parts, payload)
                     result = refresh.update_plan(self.app, payload, apply=parts[-1] == "apply")
                 except refresh.RefreshError as error:
                     return self.send({"error": str(error)}, 400)
@@ -1119,7 +1129,11 @@ class Handler(BaseHTTPRequestHandler):
                 for k in ("same_day_extra_trips", "next_day_pickups", "follow_clock"):
                     if k in data:
                         app.state["settings"][k] = bool(data[k])
-                if engine.minutes(str(data.get("plan_time", ""))) is not None:
+                if data.get("set_now") is True or data.get("follow_clock") is True:
+                    app.state["settings"]["plan_time"] = app.local_time()
+                    app.state["settings"]["follow_clock"] = data.get("follow_clock") is True
+                elif engine.minutes(str(data.get("plan_time", ""))) is not None:
+                    app.state["settings"]["follow_clock"] = False
                     app.state["settings"]["plan_time"] = str(data["plan_time"])[:5]
                 app.save()
                 return self.send(app.state["settings"])

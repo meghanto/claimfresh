@@ -4,8 +4,26 @@ const $=s=>document.querySelector(s),E=v=>String(v??'').replace(/[&<>"']/g,c=>({
 const D=JSON.parse($('#claimfresh-data').textContent), key='cf-offline:'+D.day+':'+D.plan_id+':'+D.fingerprint;
 let page='offers', index=0, changes={}, persisted=true;
 function load(){try{changes=JSON.parse(localStorage.getItem(key)||'{}')}catch{persisted=false}}
-function save(){try{localStorage.setItem(key,JSON.stringify(changes))}catch{persisted=false}render()}
-load();window.addEventListener('storage',e=>{if(e.key===key){load();render()}});
+const undo=[],redo=[];
+load();
+let saved=JSON.stringify(changes);
+function save(edit=true){
+ if(edit){undo.push(saved);if(undo.length>60)undo.shift();redo.length=0}
+ saved=JSON.stringify(changes);
+ try{localStorage.setItem(key,saved)}catch{persisted=false}
+ render();
+}
+function move(back){
+ const from=back?undo:redo,to=back?redo:undo;
+ if(!from.length)return;
+ to.push(saved);changes=JSON.parse(from.pop());save(false);
+}
+document.addEventListener('keydown',e=>{
+ if(!(e.metaKey||e.ctrlKey)||e.altKey||e.target.closest('input,textarea,select,[contenteditable]'))return;
+ const k=e.key.toLowerCase();
+ if(k==='z'||k==='y'){e.preventDefault();if(!e.repeat)move(k==='z'&&!e.shiftKey)}
+});
+window.addEventListener('storage',e=>{if(e.key===key){load();saved=JSON.stringify(changes);undo.length=redo.length=0;render()}});
 const record=o=>changes[o.id]||{status:o.status,qty:o.lines.map(l=>l.accepted??l.cases)};
 const print='<button class="push noprint" data-print>Print</button>';
 function offers(){
@@ -50,6 +68,8 @@ function csv(){
 }
 function render(){
  $('#nav').innerHTML=Object.entries({offers:'Offers',checks:'Loading checks',pull:'Pull sheet',calls:'Call list',drafts:'Drafts',transfer:'Transfer'}).map(([id,label])=>`<button class="${page===id?'on':''}" data-page="${id}">${label}</button>`).join('');
+ if(undo.length)$('#nav').insertAdjacentHTML('beforeend','<button data-history="undo">↶ Undo</button>');
+ if(redo.length)$('#nav').insertAdjacentHTML('beforeend','<button data-history="redo">↷ Redo</button>');
  $('#app').innerHTML=(persisted?'':'<p class="notice">Browser storage unavailable. Download decisions before closing.</p>')+({
  offers,
  checks:()=>table('Loading checks',['Pallet','Rack','Food','Committed','Check','Initials'],[...D.checks].sort((a,b)=>b.promised-a.promised).map(p=>[p.id,p.location,p.item,p.promised,p.date_assessment.text,'______'])),
@@ -71,6 +91,7 @@ document.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
  const o=D.offers[index];
  if(b.dataset.page){page=b.dataset.page;render()}
+ else if(b.dataset.history)move(b.dataset.history==='undo');
  else if(b.hasAttribute('data-offer')){index=Number(b.dataset.offer);render()}
  else if(b.hasAttribute('data-print'))window.print();
  else if(b.hasAttribute('data-sent')&&o.offline_editable&&o.status==='draft'&&!changes[o.id]){changes[o.id]={qty:o.lines.map(l=>l.accepted??l.cases),status:'sent'};save()}

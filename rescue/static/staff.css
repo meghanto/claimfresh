@@ -11,6 +11,8 @@
 #save-status.attention{background:#873411}
 #edit-history:not([hidden]){position:fixed;z-index:81;bottom:16px;right:16px;display:flex;align-items:center;background:#173c34;color:white;border-radius:9px;padding:4px;box-shadow:0 3px 12px #122a2226;font-size:14px}
 #edit-history span:not(:empty){padding:0 10px;text-transform:capitalize}
+#preferences #edit-history{position:static;box-shadow:none}
+#preferences #edit-history span{display:none}
 #edit-history button{font:inherit;font-weight:600;color:white;background:transparent;border:0;cursor:pointer;padding:7px 10px;border-radius:6px}
 #edit-history button:hover,#edit-history button:focus-visible{background:#ffffff26}
 @media print{#edit-history{display:none!important}}

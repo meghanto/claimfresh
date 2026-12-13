@@ -249,10 +249,15 @@ header [data-act=settings]{background:transparent;color:#fff;border:1px solid #a
 </dialog>
 <dialog id="preferences" aria-label="Day settings">
   <div class="row"><h2>Day settings</h2><span class="grow"></span><button class="btn small" data-act="settings-close">Close</button></div>
-  <label class="sub" style="display:flex;align-items:center;gap:6px;margin:0">Time now
+  <label class="sub" style="display:flex;align-items:center;gap:6px;margin:0">Planning time · Houston
     <input type="time" id="now" style="width:auto;padding:3px 6px"></label>
+  <div class="row">
+    <button class="btn small" data-act="time-now">Set to current time</button>
+    <button class="btn small" data-act="time-step" data-step="-30">−30 min</button>
+    <button class="btn small" data-act="time-step" data-step="30">+30 min</button>
+  </div>
   <label class="sub" style="display:flex;align-items:center;gap:6px;margin:0" title="Keep the time on the real clock, so the plan keeps up as truck runs leave">
-    <input type="checkbox" id="clock" data-check="follow_clock"> follow the clock</label>
+    <input type="checkbox" id="clock" data-check="follow_clock"> Follow Houston time automatically</label>
   <span class="chip" id="claude"></span>
   <label class="small">Staff initials for shared decisions <input id="staff-initials" maxlength="6" autocomplete="off" placeholder="Optional"></label>
 
@@ -284,14 +289,14 @@ let ask = {open: false, question: '', answer: null, error: '', loading: false};
 const $ = s => document.querySelector(s);
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const n = x => Number(x || 0).toLocaleString('en-US');
-const editTab=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
-const staffHeaders=()=>({'X-ClaimFresh-Tab':editTab,'Content-Type':'application/json','X-ClaimFresh-CSRF':$('meta[name=cf-csrf]').content});
+
+const staffHeaders=()=>({'Content-Type':'application/json','X-ClaimFresh-CSRF':$('meta[name=cf-csrf]').content});
 async function api(path, body) {
   const match=path.match(/^\/api\/offers\/([^/]+)\/(record-reply|confirm|cancel|expire|transport)$/);
   if(match && body && S) return cfDecision(S.offers.find(o=>o.id===match[1]),match[2]==='record-reply'?'reply':match[2],body);
   const r = await fetch(path, body === undefined ? {} : {method: 'POST', headers: staffHeaders(), body: JSON.stringify(body)});
   if(r.status===401){location.reload();throw Error('Sign in again.');}
-  window.cfHistory?.record(r);
+
   return r.json();
 }
 async function refresh(force) {
@@ -300,7 +305,7 @@ async function refresh(force) {
   if(r.status===401 || r.redirected){location.reload();return}
   if(!r.ok)return;
   const s=await r.json();
-  window.cfHistory?.sync(s.version);
+  window.cfHistory?.sync(s.edits);
   if(S && !force && s.version<S.version)return;
   if (force || !S || s.version !== S.version) { S = s; render(); if (tab!=='today' && $('#flow').open) drawFlow(); }
   else { S.claude = s.claude; renderClaudeStatus(); }
@@ -324,7 +329,7 @@ function renderClaudeStatus() {
 function render() {
   $('#day').innerHTML = `<span><small>${S.settings.follow_clock?'Following clock':'Simulation time'}</small>${esc(S.today)}</span><strong>${esc(S.plan_time)}</strong>`;
   if (document.activeElement !== $('#now')) $('#now').value = S.settings.plan_time;
-  $('#now').disabled = S.settings.follow_clock; $('#clock').checked = S.settings.follow_clock;
+  $('#clock').checked = S.settings.follow_clock;
   renderClaudeStatus();
   const askToggle = document.querySelector('[data-act="ask-open"]');
   askToggle.setAttribute('aria-expanded', String(ask.open));
@@ -1077,6 +1082,13 @@ document.addEventListener('click', async e => {
   try {
     if(act==='pick-job'){if(selected!==id){selected=id;flow=null;desk()}return}
     if (act==='settings') return $('#preferences').showModal();
+    if (act==='time-now' || act==='time-step') {
+      const [hour,minute]=S.settings.plan_time.split(':').map(Number);
+      const next=Math.max(0,Math.min(1439,hour*60+minute+Number(t.dataset.step||0)));
+      const at=[Math.floor(next/60),next%60].map(n=>String(n).padStart(2,'0')).join(':');
+      await api('/api/settings',act==='time-now'?{set_now:true}:{plan_time:at});
+      return await refresh(true);
+    }
     if (act==='breakdown') return breakdown(Number(id));
     if (act==='settings-close') return $('#preferences').close();
     if (act==='discard-limit') {ask.answer=null;ask.question='';return renderAssistant()}

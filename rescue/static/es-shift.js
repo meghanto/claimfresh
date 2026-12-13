@@ -1,5 +1,7 @@
 // Staff controls and operational copy. Exported names and partner messages stay verbatim.
 window.cfSpanishShift = {
+  'Planning time · Houston':'Hora del plan · Houston','Set to current time':'Usar la hora actual',
+  'Follow Houston time automatically':'Seguir la hora de Houston automáticamente',
   'Not enough on hand at processing':'Existencias insuficientes al procesar el pedido',
   'Not available at processing':'No disponible al procesar el pedido',
   '1 time-sensitive checks or replies':'1 revisión o respuesta urgente',

@@ -149,7 +149,7 @@ class AdvisorTest(unittest.TestCase):
         self.assertTrue(self.app.mark_sent(offer, "email"))
         handler = object.__new__(Handler)
         handler.app = self.app
-        handler.headers = {}
+        handler.server = type("Server", (), {})()
         handler.send = lambda data, status=200: (status, data)
         handler.path = f"/api/offers/{offer['id']}/preview-reply"
         handler.body = lambda: {"text": "half please"}

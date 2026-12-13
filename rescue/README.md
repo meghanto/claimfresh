@@ -139,7 +139,7 @@ With an API key, **Summarize with Claude** sends the selected order comment and 
 - **Trucks.** When a partner has a delivery today, the app says "ask dispatch if there is room." It doesn't know truck space.
 - **The next export.** Use Update exports for reconciliation. Staff check suggested matches before replacing local records.
 - **No orders arrive during the sample day.** Every order in the sample was placed before Dec 11, so the demo adds one by hand.
-- **The day is the sample's:** Friday, December 11. The time is whatever "Time now" is set to; a real version would use the clock.
+- **Planning time.** Click the header clock to use the current Houston time once, follow it continuously, enter a time or move 30 minutes in either direction. Manual changes pause the clock. The export still determines the planning day. Undo and redo apply to clock changes, offers, replies, warehouse work, imports and resets. Automatic ticks do not use a history slot. The server retains up to 60 recent edits in memory. The offline file keeps its own undo history until the page closes or reloads.
 - The sample's "can take a same-day offer" field is invented, as the organizers note.
 
 ## Rules from food bank staff (December 12)

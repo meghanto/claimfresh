@@ -56,7 +56,9 @@ The original 70 cases for order **SO900596** have already been picked. The **War
 
 ## When plans change
 
-Use **Undo** after a draft, quantity change or phone reply. **⌘Z** or **Ctrl+Z** steps back through up to 15 edits in the current tab. Add **Shift** to redo. Inside a text field, the shortcut edits the text. Recording a send, receiving a partner reply or saving warehouse work ends the previous undo history.
+Click the time in the header to set the plan to **current Houston time**, move it by 30 minutes or type a time. **Follow Houston time automatically** keeps it running. The plan date stays tied to the export.
+
+Use **⌘Z** or **Ctrl+Z** to undo up to 60 actions. Add **Shift** to redo. Inside a text field the shortcuts edit the text. Undo can reopen an offer or remove a completed pull from the record. Check with the partner or warehouse if messages went out or food already moved. History lasts until the server restarts or the source files change outside ClaimFresh.
 
 - **No reply by the deadline.** The partner page stops accepting a reply. The coordinator can release the held cases or extend the window only after notifying the partner, when the trip still permits it.
 - **Staff need to call partners.** The printable call list separates waiting offers from drafts and leaves room to record replies. Staff can also open a draft in their email or text app and choose the recipient.
