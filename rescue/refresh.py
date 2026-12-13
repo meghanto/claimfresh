@@ -36,7 +36,7 @@ class ExportSpec:
 SPECS = (
     ExportSpec("p1_inventory_on_hand.csv", frozenset(("pallet_id", "item_description", "storage",
                "cases_on_hand", "lbs", "location", "cases_on_open_orders")), "inventory"),
-    ExportSpec("shared_partners.csv", frozenset(("partner_id", "label", "gets_food_by",
+    ExportSpec("shared_partners.csv", frozenset(("partner_id", "gets_food_by",
                "has_cooler", "has_freezer")), "partners"),
     ExportSpec("shared_distribution_calendar.csv", frozenset(("date", "partner_id",
                "distribution_type", "expected_households", "cancelled")), "calendar"),
@@ -47,6 +47,7 @@ SPECS = (
     ExportSpec("p1_store_pickups_week.csv", frozenset(("pickup_date", "store_id", "collected_by",
                "category_as_entered", "pounds")), "store pickups"),
 )
+ORDER_LINES = ExportSpec("p3_order_lines.csv", frozenset(("order_no", "line_result")), "order lines")
 
 
 class RefreshError(ValueError):
@@ -103,7 +104,7 @@ def _read_upload(name: str, content: bytes) -> tuple[set[str], list[dict[str, st
 
 
 def _which_spec(headers: set[str]) -> ExportSpec:
-    matches = [spec for spec in SPECS if spec.required <= headers]
+    matches = [spec for spec in (*SPECS, ORDER_LINES) if spec.required <= headers]
     if len(matches) != 1:
         kinds = ", ".join(spec.key for spec in matches) or "no ClaimFresh export"
         raise RefreshError(f"Could not identify this CSV from its columns ({kinds})")
@@ -149,7 +150,7 @@ def _validate_rows(spec: ExportSpec, rows: list[dict[str, str]]) -> date | None:
 
 
 def stage_uploads(uploads: list[tuple[str, bytes]], parent: str | Path | None = None) -> StagedExports:
-    """Identify, validate and stage exactly the six required exports.
+    """Accept either six-file set, or all seven exports together.
 
     ``uploads`` may arrive in any filename order.  Files are classified solely
     by columns.  The returned directory is a new temporary directory and the
@@ -162,14 +163,17 @@ def stage_uploads(uploads: list[tuple[str, bytes]], parent: str | Path | None = 
         if spec.filename in found:
             raise RefreshError(f"Two files look like the {spec.key} export")
         found[spec.filename] = spec, normalized, rows
-    missing = [spec.key for spec in SPECS if spec.filename not in found]
+    specs = [s for s in (*SPECS, ORDER_LINES) if s.filename in found]
+    missing = [spec.key for spec in SPECS[:5] if spec.filename not in found]
+    if not any(s.filename in found for s in (SPECS[-1], ORDER_LINES)):
+        missing.append("store pickups or order lines")
     if missing:
         raise RefreshError("Missing required exports: " + ", ".join(missing))
 
     dates: dict[str, date | None] = {}
     for filename, (spec, _content, rows) in found.items():
         dates[filename] = _validate_rows(spec, rows)
-    for spec in SPECS:
+    for spec in specs:
         rows = found[spec.filename][2]
         if spec.key == "inventory":
             required = {"date_on_label", "item_code", "category", "received_date", "donation_date_on_record"}
@@ -190,7 +194,7 @@ def stage_uploads(uploads: list[tuple[str, bytes]], parent: str | Path | None = 
     root = Path(tempfile.mkdtemp(prefix="claimfresh-exports-", dir=parent))
     try:
         summaries = []
-        for spec in SPECS:
+        for spec in specs:
             _spec, content, rows = found[spec.filename]
             (root / spec.filename).write_bytes(content)
             summaries.append(ExportSummary(spec.filename, spec.key, len(rows)))
@@ -252,13 +256,24 @@ def update_plan(app, payload, *, apply=False):
     app.keep_up()
     if not isinstance(payload, dict) or payload.get("version") != app.state["version"]:
         raise RefreshError("The plan changed. Preview the exports again.")
-    files = payload.get("files")
-    if not isinstance(files, list) or len(files) != len(SPECS):
-        raise RefreshError("Select all six CSV exports together.")
-    try:
-        uploads = [(f["name"], f["text"].encode("utf-8")) for f in files]
-    except (KeyError, TypeError, AttributeError, UnicodeError):
-        raise RefreshError("Choose UTF-8 CSV files.") from None
+    restoring = payload.get("restore_sample") is True
+    if restoring:
+        if app.data_dir == app.original_data_dir:
+            raise RefreshError("The sample exports are already active.")
+        original_names = [spec.filename for spec in (*SPECS, ORDER_LINES)
+                          if (app.original_data_dir / spec.filename).is_file()]
+        try:
+            uploads = [(name, (app.original_data_dir / name).read_bytes()) for name in original_names]
+        except OSError:
+            raise RefreshError("The original sample exports are unavailable.") from None
+    else:
+        files = payload.get("files")
+        if not isinstance(files, list) or len(files) not in (6, 7):
+            raise RefreshError("Choose the five core exports plus order lines, store pickups or both.")
+        try:
+            uploads = [(f["name"], f["text"].encode("utf-8")) for f in files]
+        except (KeyError, TypeError, AttributeError, UnicodeError):
+            raise RefreshError("Choose UTF-8 CSV files.") from None
     staged = stage_uploads(uploads, parent=app.state_path.parent)
     keep = False
     try:
@@ -273,9 +288,11 @@ def update_plan(app, payload, *, apply=False):
         if not isinstance(choices, dict) or not all(isinstance(v, str) for v in choices.values()):
             raise RefreshError("Review the local entries again.")
         digest = hmac.new(_PREVIEW_KEY, digestmod=hashlib.sha256)
+        digest.update(b"restore-sample" if restoring else b"uploaded-exports")
         digest.update(json.dumps(choices, sort_keys=True).encode())
         digest.update(f"{app.state['version']}:{day}".encode())
-        for spec in SPECS:
+        for spec in staged.exports:
+            digest.update(spec.filename.encode())
             digest.update(hashlib.sha256((staged.directory / spec.filename).read_bytes()).digest())
         token = digest.hexdigest()
         if apply and not secrets.compare_digest(str(payload.get("token", "")), token):
@@ -316,14 +333,20 @@ def update_plan(app, payload, *, apply=False):
                     "pallets": len(new), "cases": sum(p["free"] for p in new.values()),
                     "changes": [f"{len(new.keys()-old.keys())} new, {len(old.keys()-new.keys())} removed, "
                                 f"{len(changed & old.keys() & new.keys())} updated pallets.",
-                                "Existing offers and staff decisions stay in place. Unsent proposals are recalculated."],
+                    ("The bundled sample exports will replace the uploaded copy. " if restoring else "")
+                    + "Existing offers and staff decisions stay in place. Unsent proposals are recalculated."],
                     "reviews": reviews, "blockers": blockers, "token": token if not blockers else ""}
         if blockers:
             raise RefreshError(blockers[0])
-        candidate.state["snapshot"] = {"folder": staged.directory.name, "day": day.isoformat()}
-        candidate.log(f"Staff applied six CSV exports for {day}. {len(changed)} pallets changed.")
+        if restoring:
+            candidate.data_dir, candidate.today = app.original_data_dir, day.isoformat()
+            candidate.load_exports()
+            candidate.state.pop("snapshot", None)
+        else:
+            candidate.state["snapshot"] = {"folder": staged.directory.name, "day": day.isoformat()}
+        candidate.log(f"Staff {'restored the sample' if restoring else 'applied'} {len(staged.exports)} CSV exports for {day}. {len(changed)} pallets changed.")
         candidate.save()
-        keep = True
+        keep = not restoring
         app.__dict__.update(candidate.__dict__)
         return {"ok": True}
     except RefreshError:

@@ -1,0 +1,20 @@
+#staff-tools,.breakdown,.cf-comms{width:min(640px,94vw);max-height:88vh;overflow:auto;border:2px solid var(--ink);border-radius:14px;background:white;color:var(--ink);padding:20px}
+#staff-tools::backdrop,.cf-comms::backdrop{background:#092b4099}
+#staff-tools h2,.breakdown h2{margin:0}
+#staff-tools h3{font-size:16px;color:var(--dim);border-top:1px solid var(--edge);padding-top:12px;margin:16px 0 8px}
+#staff-tools .row,.cf-comms .row{flex-wrap:wrap}
+.breakdown article,.cf-comms-list article{border-top:1px solid var(--edge);padding:12px 0}
+.cf-comms-list article{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.cf-comms-list p,.breakdown article p{margin:6px 0}
+#staff-initials{width:100px}
+#save-status{position:fixed;bottom:18px;left:18px;max-width:min(460px,90vw);z-index:80;background:var(--good);color:white;border:2px solid white;padding:10px 14px;border-radius:10px;box-shadow:0 4px 16px #0002}
+#save-status.attention{background:#873411}
+#worktop{gap:10px;flex-wrap:wrap}
+#worktop .cf-queue-tools{order:3}
+#worktop .cf-queue-tools input{width:100%}
+#worktop .cf-queue-tools label{max-width:220px}
+#worktop .cf-queue-tools [data-cf-clear]{display:none}
+#worktop .cf-queue-tools:focus-within [data-cf-clear]{display:block}
+@media(min-width:1101px){#worktop h2{font-size:20px}#worktop .btn.small{padding-inline:9px}}
+@media(max-width:760px){header{flex-wrap:wrap}#worktop .cf-queue-tools{margin-left:0}#worktop .cf-queue-tools label{max-width:100%}header .btn.small{min-height:38px}}
+@media print{#save-status{display:none!important}.saving-decisions .ops{display:none}.saving-decisions:before{content:"Decisions are still saving. Print again when saved."}}

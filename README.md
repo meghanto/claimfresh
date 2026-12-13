@@ -49,13 +49,21 @@ The original 70 cases for order **SO900596** have already been picked. The **War
 - **A truck brings unexpected food or a new order comes in.** Staff can enter the change between exports. ClaimFresh updates the proposed placements.
 - **A partner’s capacity changes.** Staff can review response history and adjust limits. Existing offers and confirmed quantities stay in place.
 
+## Working across shifts
+
+Open **Tools → Morning summary** to see which cases still need a home. Select a count to inspect the pallets behind it. The three-day review flags gaps in the distribution calendar. **Order comments** brings possible food matches to the top and flags requests the warehouse may already have handled.
+
+Staff on the same server can see saved replies and approvals. ClaimFresh flags conflicting edits and keeps unsaved approvals off the warehouse sheet. For a shift without a connection, download **Tools → Offline desk**, record replies, then export the decisions CSV. Back online, choose **Load decisions** to review quantities and conflicts before importing.
+
+[Download the offline desk with synthetic records](docs/ClaimFresh-offline.html) and open the saved HTML file in a browser. For the current plan, download a fresh copy from Tools.
+
 ## Optional Claude assistance
 
 Claude can interpret driver notes and partner replies, answer questions about the plan and suggest changes to partner limits. The local planner calculates quantities. Staff review changes before applying them. The core workflow runs without an API key.
 
 ## Before a pilot
 
-ClaimFresh reads [CSV exports](data/README.md) and saves placement records locally. It does not write to Primarius, change Samsara routes or send messages. The partner reply page currently runs locally. A pilot needs a hosted reply page, an approved messaging channel and a staff procedure for resolving conflicting records.
+ClaimFresh reads [CSV exports](data/README.md) and stores placement records on the server. It does not write to Primarius, change Samsara routes or send messages. Partner links work on the coordinator’s computer by default. A pilot needs a [shared HTTPS host](rescue/HOSTING.md), an approved messaging channel and a staff procedure for resolving conflicting records.
 
 [Operating guide](rescue/README.md) · [API setup and data sharing](rescue/README.md#turning-claude-on) · [Offer workflow](rescue/adaptive-offers.md)
 

@@ -106,7 +106,7 @@
     applyPreferences(prefs());
   }
   function messageActions() {
-    document.querySelectorAll('textarea.msg').forEach(textarea => {
+    document.querySelectorAll('textarea.msg:not([data-draft])').forEach(textarea => {
       const container = textarea.parentElement;
       if (!container || container.querySelector('.cf-message-actions')) return;
       const actions = document.createElement('div'); actions.className = 'cf-message-actions';

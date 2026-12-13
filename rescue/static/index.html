@@ -215,6 +215,9 @@ header [data-act=settings]{background:transparent;color:#fff;border:1px solid #a
 </style>
 <link rel="stylesheet" href="/operations.css">
 <link rel="stylesheet" href="/convenience.css">
+<link rel="stylesheet" href="/desk-tools.css">
+<link rel="stylesheet" href="/staff.css">
+<meta name="cf-csrf" content="">
 </head>
 <body>
 <header>
@@ -222,9 +225,25 @@ header [data-act=settings]{background:transparent;color:#fff;border:1px solid #a
   <div><h1>ClaimFresh</h1><div class="sub">Montgomery County Food Bank</div></div>
   <div class="grow"></div>
   <button id="day" data-act="settings" title="Change planning time"></button>
+  <button class="btn small" id="open-tools">Tools</button>
   <button class="btn small ask-toggle" data-act="ask-open" aria-controls="assistant" aria-expanded="false">Ask Claude</button>
   <button class="btn small" data-act="settings">Settings</button>
 </header>
+<button type="button" id="save-status" role="status" hidden></button>
+<dialog id="staff-tools" aria-label="Staff tools">
+  <form method="dialog" class="row"><h2>Staff tools</h2><span class="grow"></span><button class="btn small">Close</button></form>
+  <h3>Morning review</h3>
+  <div class="row"><button class="btn small" data-tool="summary">Morning summary</button>
+  <button class="btn small" data-tool="unplaced">Unplaced food</button>
+  <button class="btn small" data-tool="rules">Product rules</button></div>
+  <h3>Partner communication</h3>
+  <div class="row"><button class="btn small" data-tool="drafts">Partner drafts</button>
+  <button class="btn small" data-tool="comments">Order comments</button>
+  <button class="btn small" data-tool="calls">Call list</button></div>
+  <h3>Files and handoff</h3>
+  <div class="row" id="file-actions"><button class="btn small" data-tool="exports">Update exports</button>
+  <a class="btn small" href="/offline.html" download="ClaimFresh-offline.html">Offline desk</a></div>
+</dialog>
 <dialog id="preferences" aria-label="Day settings">
   <div class="row"><h2>Day settings</h2><span class="grow"></span><button class="btn small" data-act="settings-close">Close</button></div>
   <label class="sub" style="display:flex;align-items:center;gap:6px;margin:0">Time now
@@ -232,6 +251,7 @@ header [data-act=settings]{background:transparent;color:#fff;border:1px solid #a
   <label class="sub" style="display:flex;align-items:center;gap:6px;margin:0" title="Keep the time on the real clock, so the plan keeps up as truck runs leave">
     <input type="checkbox" id="clock" data-check="follow_clock"> follow the clock</label>
   <span class="chip" id="claude"></span>
+  <label class="small">Staff initials for shared decisions <input id="staff-initials" maxlength="6" autocomplete="off" placeholder="Optional"></label>
 
   <div class="row"><button class="btn small" data-act="limit">Partner limits</button><button class="btn small" data-act="reset">Reset day</button></div>
   <p class="small dim">Staff send offers and verify orders in Primarius. ClaimFresh does neither automatically.</p>
@@ -261,12 +281,21 @@ let ask = {open: false, question: '', answer: null, error: '', loading: false};
 const $ = s => document.querySelector(s);
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const n = x => Number(x || 0).toLocaleString('en-US');
+const staffHeaders=()=>({'Content-Type':'application/json','X-ClaimFresh-CSRF':$('meta[name=cf-csrf]').content});
 async function api(path, body) {
-  const r = await fetch(path, body === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  const match=path.match(/^\/api\/offers\/([^/]+)\/(record-reply|confirm|cancel|expire|transport)$/);
+  if(match && body && S) return cfDecision(S.offers.find(o=>o.id===match[1]),match[2]==='record-reply'?'reply':match[2],body);
+  const r = await fetch(path, body === undefined ? {} : {method: 'POST', headers: staffHeaders(), body: JSON.stringify(body)});
+  if(r.status===401){location.reload();throw Error('Sign in again.');}
   return r.json();
 }
 async function refresh(force) {
-  const s = await api('/api/state');
+  const r=await fetch('/api/state',{headers:!force&&S?{'If-None-Match':'"'+S.version+'"'}:{}});
+  if(r.status===304)return;
+  if(r.status===401 || r.redirected){location.reload();return}
+  if(!r.ok)return;
+  const s=await r.json();
+  if(S && !force && s.version<S.version)return;
   if (force || !S || s.version !== S.version) { S = s; render(); if (tab!=='today' && $('#flow').open) drawFlow(); }
   else { S.claude = s.claude; renderClaudeStatus(); }
 }
@@ -371,7 +400,7 @@ async function askPlan(question) {
   if (!clean) { ask.error = 'Enter a question about the plan.'; renderAssistant(); return; }
   ask.question = clean; ask.error = ''; ask.loading = true; renderAssistant();
   try {
-    const r = await fetch('/api/ask', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({question: clean})});
+    const r = await fetch('/api/ask', {method: 'POST', headers: staffHeaders(), body: JSON.stringify({question: clean})});
     if (r.status === 404) throw new Error('Restart the ClaimFresh server to enable plan questions.');
     const body = await r.json();
     if (!r.ok || body.error) throw new Error(body.error || 'The plan question could not be completed.');
@@ -594,6 +623,7 @@ function viewPlan() {
       <div class="head"><h3>${esc(o.partner_id)}</h3><span class="dim">${esc(o.type)} · ${esc(o.id)}</span><span class="grow"></span>
         <span class="chip ${st[0]}">${st[1]}${o.status === 'sent' ? ` · answer by ${esc(o.respond_by)}` : ''}${['accepted', 'confirmed'].includes(o.status) ? ` · ${n(took)} of ${n(asked)} cases` : ''}</span></div>
       ${lineTable(o.lines, o.status !== 'sent')}
+      ${decisionControls(o)}
       ${o.reply_note ? `<p class="small"><b>Their note:</b> ${esc(o.reply_note)}</p>` : ''}
       ${o.read_by && o.status !== 'sent' ? `<p class="small dim">Answer read by ${esc(o.read_by)}.</p>` : ''}
       ${o.status === 'sent' ? `<details><summary>Message to send</summary>
@@ -895,6 +925,8 @@ function drawFlow() {
     <p>${esc(o.trip?.text||o.trip_text)}</p>
     ${orderContext(o,accepted?took:total,accepted)}
     <div style="overflow:auto">${lineTable(o.lines,accepted||o.status==='confirmed')}</div>
+    ${proposed ? `<button class="btn quiet small" data-product="${esc(o.partner_id)}">Pallet details</button>
+    <button class="btn quiet small" data-draft-partner="${esc(o.partner_id)}">Review draft</button>` : decisionControls(o)}
     ${proposed ? `<div class="row">${action('edit','Adjust cases')}${o.locked ? '<span class="chip good">Locked</span>'+action('unlock','Unlock and replan'):''}</div>
     ${flow.feedback ? `<p class="small" role="status">${esc(flow.feedback)}</p>` : ''}` : ''}
     ${proposed ? '<p class="small">Check available cases, product condition and partner capacity. Approval creates a draft. Staff send it separately.</p>'+action('approve',o.trip.order?.order_no?'Approve and draft add-on':'Approve and draft offer',true) : ''}
@@ -952,7 +984,7 @@ async function flowAction(key) {
     if (!$('#transport-ok')?.checked || !$('#receiving-ok')?.checked) return;
     const res=await api('/api/offers/'+flow.offerId+'/transport',{transport:true,receiving:true,version:S.version});
     await refresh(true);
-    if (!res.ok) alert('The offer changed. Review the latest reply before recording checks.');
+    if (!res.ok && !res.pending) alert(res.error || 'The offer changed. Review the latest reply before recording checks.');
     return;
   }
   if(key==='plan' && tab==='today'){selected='';flow=null;desk();return}
@@ -1126,8 +1158,12 @@ document.addEventListener('change', async e => {
   if (t.dataset.check) { await api('/api/settings', {[t.dataset.check]: t.checked}); t.blur(); await refresh(true); }
   if (t.id === 'now' && t.value) { await api('/api/settings', {plan_time: t.value}); t.blur(); await refresh(true); }
 });
-refresh(true);
 </script>
 <script src="/convenience.js"></script>
+<script src="/desk-tools.js"></script>
+<script src="/communications.js"></script>
+<script src="/shared.js"></script>
+<script src="/handoff.js"></script>
+<script>refresh(true).then(()=>window.dispatchEvent(new Event('cf-ready')));</script>
 </body>
 </html>

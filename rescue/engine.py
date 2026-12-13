@@ -251,7 +251,7 @@ def load(data_dir, today=None, miles_path=None, shelf_path=None):
     partners = {}
     for r in read_csv(data_dir / "shared_partners.csv"):
         partners[r["partner_id"]] = {
-            "id": r["partner_id"], "label": r.get("label") or r["partner_id"], "type": r.get("type", ""),
+            "id": r["partner_id"], "label": re.sub(r"^P-(\d+)$", r"Partner \1", r["partner_id"]), "type": r.get("type", ""),
             "zip": r.get("zip", ""), "town": r.get("town", ""),
             "cooler": r.get("has_cooler", "") == "yes", "freezer": r.get("has_freezer", "") == "yes",
             "cold_pallets": num(r.get("cold_storage_pallets")), "dry_pallets": num(r.get("dry_storage_pallets")),
@@ -264,12 +264,17 @@ def load(data_dir, today=None, miles_path=None, shelf_path=None):
             "date": date.fromisoformat(r["date"]), "type": r.get("distribution_type", ""),
             "start": r.get("start_time", ""), "drop": r.get("food_drop_time", ""),
             "households": int(num(r.get("expected_households"))),
+            "pallets_planned": r.get("pallets_planned", ""),
             "cancelled": r.get("cancelled", "") == "yes", "cancel_reason": r.get("cancel_reason", ""),
         })
     pickups, deliveries = {}, {}
     orders_path = data_dir / "p3_orders.csv"
     if orders_path.exists():
         for o in read_csv(orders_path):
+            comment = o.get("comment_box", "")
+            if (o.get("partner_id") in partners and re.search(r"\bfreezer\b", comment, re.I)
+                    and re.search(r"\b(no|full|dont|don't)\b", comment, re.I)):
+                partners[o["partner_id"]]["freezer_warning"] = o["order_no"]
             if o.get("requested_date") == today.isoformat() and o.get("delivery_or_pickup") == "Pickup":
                 pickups[o["partner_id"]] = {"order_no": o["order_no"], "time": o.get("time_partner_chose", ""),
                                             "status": o.get("status", "")}
@@ -485,6 +490,8 @@ def fit(pallet, pv, today, settings):
         return None, "no cooler", None
     if pallet["storage"] == "Frozen" and not pv["freezer"]:
         return None, "no freezer", None
+    if pallet["storage"] == "Frozen" and pv.get("freezer_warning"):
+        return None, "verify freezer space with partner · " + pv["freezer_warning"], None
     now = minutes(settings["plan_time"]) or 0
     at_dock = max(now, pallet.get("at_dock") or 0)
     lead, load, travel = settings["drop_lead_minutes"], settings["load_minutes"], pv["travel"]

@@ -24,6 +24,12 @@ import advisor
 import claude_help
 import engine
 import refresh
+import shared
+import review
+import communications
+import access
+import handoff
+import offline
 
 HERE = Path(__file__).resolve().parent
 DESIGN = HERE.parent / "design"  # Civic Console: one stylesheet and the OpenMoji pictograms
@@ -47,10 +53,13 @@ LOCK = threading.RLock()
 
 class App:
     FILES = ("p1_inventory_on_hand.csv", "shared_partners.csv", "shared_distribution_calendar.csv",
-             "p3_orders.csv", "p3_delivery_sheets.csv", "p1_store_pickups_week.csv")
+             "p3_orders.csv", "p3_delivery_sheets.csv", "p1_store_pickups_week.csv", "p3_order_lines.csv")
 
     def __init__(self, data_dir, state_path, today=None):
         self.data_dir, self.state_path, self.today = Path(data_dir), Path(state_path), today
+        # Preserve the bundled source even when a persisted refresh selects a
+        # copied export folder.  Refresh can then offer a reviewed return path.
+        self.original_data_dir, self.original_today = self.data_dir, self.today
         self.state = {"seq": 0, "version": 0, "offers": [], "incoming": [], "log": [], "dates": {}, "manual": [],
                       "rolled": {}, "orders": [], "locks": {}, "settings": dict(engine.DEFAULTS)}
         if self.state_path.exists():
@@ -75,6 +84,7 @@ class App:
     def load_exports(self):
         """Read the exports. Called at the start and again whenever a file in data/ changes."""
         self.world = engine.load(self.data_dir, self.today)
+        self.comparison = review.export_comparison(self.data_dir, self.world["today"])
         retail = [p for p in self.world["pallets"] if p["source"] == "Retail rescue" and p["lb_case"] > 0]
         by_cat = defaultdict(list)
         for p in retail or self.world["pallets"]:
@@ -486,6 +496,12 @@ class App:
                     row["date_assessment"] = dict(assessment, text="Past planning cutoff. Keep off new offers. " + assessment["text"])
                 checks.append(row)
         return {
+            "plan_id": handoff._plan_id(self),
+            "calendar_review": review.calendar_review(self),
+            "comparison": self.comparison,
+            "markets": review.markets(self),
+            "rule_transparency": review.enrich(self, pl, pallets),
+            **communications.build(self.world, offers, self.data_dir, self.state["settings"]["look_ahead"], pallets),
             "checks": checks, "export_day": today.isoformat(),
             "conflicts": conflicts,
             "capacity": {pid: pv["cap_all"] for pid, pv in pl["view"].items()},
@@ -504,7 +520,7 @@ class App:
             "locks": self.state["locks"], "lock_errors": pl["lock_errors"],
             "compare": pl["compare"], "pallets": pallets,
             "past": [self.pallet_json(p) for p in pl["past"]],
-            "proposed": offers, "offers": [dict(o, past_cutoff=self.past_cutoff(o))
+            "proposed": offers, "offers": [dict(o, past_cutoff=self.past_cutoff(o), revision=shared.revision(o))
                                               for o in reversed(self.state["offers"])],
             "incoming": [self.pallet_json(p) for p in self.state["incoming"]],
             "learned": learned, "sheet": sheet, "log": list(reversed(self.state["log"]))[:40],
@@ -553,8 +569,12 @@ class App:
         group = next((o for o in current["proposed"] if o["partner_id"] == partner_id), None)
         if group is None or partner_id in current["lock_errors"]:
             return None
+        return self._approve_group(group, base_url)
+
+    def _approve_group(self, group, base_url):
+        partner_id = group["partner_id"]
         offer = {
-            "id": self.next_id("OF"), "token": secrets.token_urlsafe(8), "partner_id": partner_id,
+            "id": self.next_id("OF"), "token": secrets.token_urlsafe(24), "partner_id": partner_id,
             "label": group["label"], "type": group["type"], "town": group["town"], "status": "sent",
             "when": group["when"], "trip_kind": group["trip"]["kind"], "trip_text": group["trip"]["text"],
             "order": group["trip"].get("order"),
@@ -620,6 +640,8 @@ class App:
         offer["transport_confirmed"] = False
         offer["receiving_confirmed"] = False
         offer["reply_note"], offer["read_by"] = note, read_by
+        if read_by == "the partner's page":
+            offer["updated_by"] = "the partner"
         self.log(f"{offer['partner_id']} " + ("changed their answer and " if changed else "")
                  + (f"accepted {took} of {asked} cases" if took else "declined")
                  + (f": \"{note}\"" if note else "") + ". The plan was redone for what is left.", offer["partner_id"])
@@ -715,6 +737,7 @@ class App:
 
 class Handler(BaseHTTPRequestHandler):
     app = None
+    access_settings = access.Settings("", "", "", "")
 
     def log_message(self, *args):
         pass
@@ -725,6 +748,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", f"max-age={keep}" if keep else "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
         self.end_headers()
         self.wfile.write(data)
 
@@ -736,7 +762,7 @@ class Handler(BaseHTTPRequestHandler):
             return {}
 
     def base_url(self):
-        return f"http://{self.headers.get('Host') or 'localhost'}"
+        return self.access_settings.public_url.rstrip("/") or f"http://localhost:{self.server.server_port}"
 
     def public(self, o):
         """What a partner may see: their own offer, nothing about anyone else."""
@@ -750,9 +776,25 @@ class Handler(BaseHTTPRequestHandler):
                            "max": room[ln["pallet_id"]] if room else ln["cases"]} for ln in o["lines"]]}
 
     def do_GET(self):
+        if access.gate(self, self.access_settings):
+            return
         path = self.path.split("?")[0]
         with LOCK:
+            if path == "/offline.html":
+                body = offline.render(offline.snapshot(self.app.view(), handoff._plan_id(self.app)))
+                return self.send(body.encode(), kind="text/html; charset=utf-8")
+            if path.startswith("/api/handoff/"):
+                try:
+                    body, mime = handoff.artifact(self.app, path.rsplit("/", 1)[1])
+                except handoff.HandoffError as err:
+                    return self.send({"error": str(err)}, 404)
+                return self.send(body.encode() if isinstance(body, str) else body, kind=mime)
             if path == "/api/state":
+                self.app.keep_up()
+                if self.headers.get("If-None-Match") == f'"{self.app.state["version"]}"':
+                    self.send_response(304)
+                    self.end_headers()
+                    return
                 return self.send(self.app.view())
             if path.startswith("/api/offer/"):
                 o = self.app.find(token=path.split("/")[3])
@@ -763,15 +805,25 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(f.read_bytes(), kind=DESIGN_KINDS[f.suffix], keep=3600)
             return self.send({"error": "not found"}, 404)
         name = {"/": "index.html", "/partner": "partner.html"}.get(path)
-        if path in ("/operations.js", "/operations.css", "/convenience.js", "/convenience.css", "/exports.js"):
+        if path in ("/operations.js", "/operations.css", "/convenience.js", "/convenience.css", "/exports.js",
+                    "/desk-tools.js", "/desk-tools.css", "/communications.js", "/shared.js", "/handoff.js", "/staff.css"):
             kind = "text/css" if path.endswith(".css") else "text/javascript"
             return self.send((STATIC / path[1:]).read_bytes(), kind=kind + "; charset=utf-8")
         if name and (STATIC / name).exists():
-            return self.send((STATIC / name).read_bytes(), kind="text/html; charset=utf-8")
+            page = (STATIC / name).read_bytes()
+            if name == "index.html" and self.csrf:
+                page = page.replace(b'name="cf-csrf" content=""', b'name="cf-csrf" content="' + self.csrf.encode() + b'"')
+            return self.send(page, kind="text/html; charset=utf-8")
         self.send({"error": "not found"}, 404)
 
     def do_POST(self):
         try:
+            if access.gate(self, self.access_settings):
+                return
+            if self.headers.get_content_type() != "application/json":
+                return self.send({"error": "Expected JSON."}, 415)
+            if not 0 <= int(self.headers.get("Content-Length", "0")) <= 32 * 1024**2:
+                return self.send({"error": "Request is too large."}, 413)
             self.post()
         except Exception:  # Never echo SDK exception details to the browser.
             self.send({"error": "The request failed. Refresh the plan and try again."}, 500)
@@ -795,6 +847,32 @@ class Handler(BaseHTTPRequestHandler):
 
     def post(self):
         parts = self.path.split("?")[0].strip("/").split("/")
+        if parts == ["api", "language"]:
+            data = self.body()
+            with LOCK:
+                view = self.app.view()
+                if not isinstance(data, dict) or data.get("version") != view["version"]:
+                    return self.send({"error": "Plan changed. Reopen this record."}, 409)
+            try:
+                text = communications.language_review(view, data.get("kind"), data.get("key"))
+            except (RuntimeError, ValueError) as err:
+                return self.send({"error": str(err)}, 400)
+            with LOCK:
+                if self.app.view()["version"] != view["version"]:
+                    return self.send({"error": "Plan changed. Reopen this record."}, 409)
+            return self.send({"text": text})
+        if parts in (["api", "handoff", "preview"], ["api", "handoff", "apply"]):
+            data = self.body()
+            if not isinstance(data, dict):
+                return self.send({"error": "Choose a decision CSV."}, 400)
+            with LOCK:
+                args = (self.app, data.get("text"), data.get("version"))
+                try:
+                    if parts[-1] == "preview":
+                        return self.send(handoff.preview_import(*args))
+                    return self.send(handoff.apply_import(*args, data.get("token"), self.base_url()))
+                except handoff.HandoffError as err:
+                    return self.send({"error": str(err)}, 409)
         if parts in (["api", "exports", "preview"], ["api", "exports", "apply"]):
             if self.headers.get_content_type() != "application/json" or not 0 < int(self.headers.get("Content-Length", 0)) <= 32 * 1024**2:
                 return self.send({"error": "Choose six CSV exports under 32 MB combined."}, 400)
@@ -818,12 +896,18 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send({"error": "This offer is no longer waiting for a reply."}, 409)
                 lines = copy.deepcopy(offer["lines"])
                 token = offer["token"]
+                revision = shared.revision(offer)
             text = str(data.get("text", "")).strip()
             if not text or len(text) > 2000 or advisor.PRIVATE.search(text):
                 return self.send({"error": "Use a short synthetic reply without contacts, keys or links."}, 400)
             read = claude_help.read_reply(text, lines)
-            return self.send({**read, "token": token})
+            return self.send({**read, "token": token, "revision": revision})
         with LOCK:
+            if parts == ["api", "decisions"]:
+                if not isinstance(data, dict):
+                    return self.send({"error": "Invalid decision."}, 400)
+                result = shared.decide(app, data)
+                return self.send(result, 200 if result.get("ok") else 409)
             if parts == ["api", "surplus"]:
                 if not isinstance(data.get("partner_id"), str) or "pounds" not in data:
                     return self.send({"error": "Choose a partner and limit."}, 400)
@@ -930,8 +1014,18 @@ def main():
     ap.add_argument("--state", default=HERE / "state.json", help="where the app keeps its own notes")
     ap.add_argument("--today", default=None, help="planning date, YYYY-MM-DD (default: read from the exports)")
     ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--host", default="127.0.0.1", help="Bind address. Non-local access requires authentication and an HTTPS origin.")
     ap.add_argument("--ask-key", action="store_true", help="prompt privately for an Anthropic API key for this run instead of using ANTHROPIC_API_KEY")
     a = ap.parse_args()
+    Handler.access_settings = access.Settings.from_env()
+    try:
+        access.validate_deployment(a.host, Handler.access_settings)
+        if Handler.access_settings.public_url:
+            access.public_partner_url(Handler.access_settings, "", "check")
+            if not Handler.access_settings.ready:
+                ap.error("Set staff credentials before configuring a public address.")
+    except ValueError as err:
+        ap.error(str(err))
     if a.ask_key:
         import getpass
         import sys
@@ -943,7 +1037,7 @@ def main():
         os.environ["ANTHROPIC_API_KEY"] = key
         os.environ.pop("ANTHROPIC_AUTH_TOKEN", None)
     Handler.app = App(a.data, a.state, a.today)
-    server = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
+    server = ThreadingHTTPServer((a.host, a.port), Handler)
     print(f"ClaimFresh is running at http://localhost:{a.port}  (Ctrl+C to stop)")
     connection = claude_help.status()
     print("Claude: " + (connection["via"] + " configured" if connection["on"] else "off. " + connection["why"]))

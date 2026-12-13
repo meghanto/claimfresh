@@ -46,9 +46,9 @@ You need Python 3. Nothing to install for the main app.
 4. Open the partner page, select quantities and reply. For a whole pallet the partner can take all or none. After a partial acceptance, check where the balance went. Record pickup and receiving checks, verify Primarius, then confirm.
 5. Print the **Warehouse sheet**. Its **Call list** separates pending replies from drafts. Record any phone decisions in the app. The printed checkboxes and initials stay on paper.
 
-### Refresh the six exports
+### Refresh the exports
 
-Use synthetic records only. In **Settings → Update exports**, choose inventory, partners, distribution calendar, orders, delivery sheets and store pickups together. ClaimFresh identifies them by headers. Supply the inventory date if the latest receipt does not match the planning day. Check the counts and conflicts before applying.
+Use synthetic records only. In **Tools → Update exports**, choose inventory, partners, distribution calendar, orders and delivery sheets. Include order lines to flag possible warehouse additions, store pickups for the arrival forecast, or both. The browser identifies files by header and strips unused columns before upload. Supply the inventory date if the latest receipt does not match the planning day. Check counts and conflicts before applying. **Review original sample** previews a return to the startup files with the same safeguards.
 
 Previewing leaves the active plan alone. Applying saves a new local CSV folder next to the state file and remembers it on restart. The original exports remain intact. Keep the state file and its active folder together. **Reset day** clears local decisions and keeps the selected exports.
 
@@ -57,6 +57,18 @@ For each local arrival or order, verify the record in Primarius. If it is absent
 If an entry was split across records, has a conflicting reservation or has no suitable match, close the preview and reconcile it with staff. Keep existing placements intact. For a new day, start with a separate state file, for example `python3 rescue/app.py --state /tmp/claimfresh-next-day.json --port 8784`. Keep the old state until outstanding placements have been reconciled.
 
 Run all checks from the project root with `python3 -m unittest discover -s rescue`. Use `rescue/.venv/bin/python` in place of `python3` to include the offline Anthropic SDK check.
+
+### Review and hand off a shift
+
+Use **Tools → Morning summary** to open the case breakdown, scheduled mobile markets and three-day calendar review. The latter uses [Morning Move’s product mappings](https://github.com/darkzOGx/morning-move/blob/4d17160a0e169efc8d34edb87b5bebcd99b81c3b/rules/product_rules.csv), adapted with permission. It compares export dates with the last scheduled distribution across the network. An individual partner still needs a feasible trip. The Houston Food Bank donation guideline remains the active cutoff.
+
+The three-day review also runs [Morning Move’s planner](https://github.com/darkzOGx/morning-move/blob/4d17160a0e169efc8d34edb87b5bebcd99b81c3b/morning_move.py) on the exports, with permission. Its suggestions, order requests and checks are searchable. This comparison uses a 25 lb per household planning assumption and excludes local holds and replies. Use Today for actual offers under ClaimFresh’s 20 lb limit and staff checks.
+
+**Order comments** matches bread, milk and produce requests in English or Spanish. Clear the matches filter to see other comments. A confirmed order, placeholder or warehouse addition calls for checking the original order. A blank line result leaves the outcome unknown. Freezer restrictions in the loaded order comments exclude frozen proposals for that partner until the source is reviewed and corrected.
+
+**Download decisions** includes a blank row per proposed pallet and records of previous decisions. Keep IDs and offered counts intact. For each partner, fill every proposed row with the same status and initials in `read_by`. For `accepted`, enter accepted cases per line, including zero for declined items. Use `declined` if the partner takes nothing. Use `confirmed` only after staff have verified transport and receiving and entered 1 in both check columns. Leave untouched proposals blank. **Load decisions** previews changes and skips existing or mismatched offers. Review skipped rows manually.
+
+**Offline desk** works from a saved HTML file. It stores changes in that browser when storage is available. Export the decisions CSV before closing or moving computers. Import it on the same plan. Keep a copy until the shared desk shows the saved decisions. See [shared server setup](HOSTING.md) for sign-in and storage.
 
 ### Ask about the plan
 
@@ -100,6 +112,8 @@ If your organization uses an organization-wide key, set `RESCUE_WORKSPACE_ID` to
 
 For plan questions, Claude receives the question and the fixed instructions for choosing a tool. Inventory, offers, links and partner records stay local. The separate intake and reply tools send the text staff submit and relevant category or offer-line details. Review the interpreted quantities before recording a reply. A cancelled preview leaves the offer unchanged.
 
+With an API key, **Summarize with Claude** sends the selected order comment and **Translate with Claude** sends the selected English draft. Both actions require a click. Check the wording, units and quantities against the original. English and Spanish templates also work without a key.
+
 ## What's real and what's faked
 
 **Works today:**
@@ -112,14 +126,14 @@ For plan questions, Claude receives the question and the fixed instructions for 
 
 **Faked or stubbed for the demo:**
 
-- **Nothing is sent.** The app drafts the message; staff would send it. The partner's page runs on the same computer, so a real partner couldn't open the link yet. That needs hosting.
+- **Staff send messages.** Partner links open on the same computer by default. External access requires an approved host.
 - **Claude is optional.** Automated tests exercise the SDK with a simulated response. Verify the server’s key with a planning question before a pilot.
 - **The per-item limit is our assumption:** at most 6 lb of any one item per household. Storage on file and the 20 lb ceiling are firm.
 - **Miles are estimated.** The sample has no distances. `zip_miles.csv` holds our estimate of road miles from the warehouse (1 Food for Life Way, Conroe 77385) to each ZIP code, from 5 to 42 miles. Staff told us the real range is 5 to 48. Staff should correct the file.
 - **Other timing figures are our assumptions:** 40 mph, the dock opens at 8:00, and a partner gets up to 90 minutes to answer. A delivery that is not on a sheet yet is assumed to leave at 6 AM and arrive by noon. Unloading at an earlier stop is assumed to take 20 minutes. A partner's own vehicle is assumed to load in 15 minutes, like a truck.
 - **What a retail truck brings is an estimate:** what the same stores gave on the same weekday in the one-week pickup log. Staff would correct it at the dock.
 - **Trucks.** When a partner has a delivery today, the app says "ask dispatch if there is room." It doesn't know truck space.
-- **The next export.** The app reloads a changed export on its own, but it does not match it against food or orders staff recorded by hand. Staff remove those so nothing is counted twice.
+- **The next export.** Use Update exports for reconciliation. Staff check suggested matches before replacing local records.
 - **No orders arrive during the sample day.** Every order in the sample was placed before Dec 11, so the demo adds one by hand.
 - **The day is the sample's:** Friday, December 11. The time is whatever "Time now" is set to; a real version would use the clock.
 - The sample's "can take a same-day offer" field is invented, as the organizers note.
@@ -189,7 +203,7 @@ Claude helped build the tool and can interpret a driver's note, a pasted reply o
 ## What we'd build next
 
 1. **Host the partner page and send offers by text**, each one approved by staff, so the "yes without a phone call" works outside the demo.
-2. **Match reported food against the next Primarius export**, so nothing is counted twice and discrepancies are flagged.
+2. **Test reconciliation with staff**, especially split shipments and partial orders.
 
 ## Team
 

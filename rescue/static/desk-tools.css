@@ -1,0 +1,15 @@
+.cf-desk-dialog{width:min(1080px,96vw);max-height:90vh;padding:0;border:2px solid var(--ink);border-radius:14px;color:var(--ink);background:#fff}
+.cf-desk-dialog::backdrop{background:#092b4099}
+.cf-dialog-head{display:flex;align-items:center;gap:12px;padding:14px 16px;background:var(--panel);border-bottom:2px solid var(--edge)}
+.cf-dialog-head h2{margin:0;font-size:1.25rem}.cf-dialog-head button{margin-left:auto}
+.cf-dialog-body{padding:16px;overflow:auto;max-height:calc(90vh - 70px)}
+.cf-summary-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0}
+.cf-summary-card{display:grid;gap:3px;text-align:left;background:#fff;color:var(--ink);border:2px solid var(--edge);border-radius:10px;padding:12px;cursor:pointer}
+.cf-summary-card:hover,.cf-summary-card:focus-visible{border-color:var(--blue);box-shadow:0 0 0 3px var(--blue-bg)}
+.cf-summary-card span{font-size:.85rem;font-weight:700;color:var(--dim)}.cf-summary-card b{font-size:1.3rem}.cf-summary-card small{color:var(--dim)}.cf-summary-card em{font-style:normal;font-size:.85rem;color:var(--blue);font-weight:700}
+.cf-summary-note{padding:10px 12px;background:var(--warn-bg);border-left:4px solid var(--warn);margin:14px 0}.cf-summary-note h3{margin:0 0 4px}.cf-summary-note p{margin:0}
+.cf-drill-tools{display:flex;align-items:end;gap:8px;margin-bottom:8px}.cf-drill-tools label,.cf-ops-search{display:grid;gap:3px;font-size:.85rem;font-weight:700;color:var(--dim)}.cf-drill-tools input,.cf-ops-search input{min-height:38px;padding:4px 8px}
+.cf-drill-tools label{flex:1}.cf-drill-table{overflow:auto}.cf-drill-table table{min-width:760px}.cf-backups{margin:8px 0;padding-left:22px}.cf-backups li{margin:9px 0}
+.cf-all-offers{display:none}.cf-ops-search{margin-left:auto;min-width:min(310px,100%)}.cf-ops-search input{width:100%}
+@media(max-width:700px){.cf-summary-grid{grid-template-columns:1fr 1fr}.cf-drill-tools{flex-wrap:wrap}.cf-drill-tools label{flex-basis:100%}.cf-ops-search{order:3;margin:8px 0 0;min-width:100%;width:100%}.cf-all-offers{display:inline-flex;float:right;margin:0 0 8px 8px}}
+@media print{.cf-desk-dialog,.cf-ops-search{display:none!important}}

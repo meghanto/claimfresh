@@ -23,7 +23,50 @@
     const target = dialog.querySelector('[data-export-files]');
     target.textContent = chosen.length
       ? `${chosen.length} CSV file${chosen.length === 1 ? '' : 's'} selected · files are identified from their columns`
-      : 'Choose the six current export files. Filenames do not matter.';
+      : 'Choose six or seven CSV files. Filenames do not matter.';
+  }
+
+  // Identify the file locally. Neither filenames nor unused columns leave the browser.
+  const fields = {
+    pallet_id: 'pallet_id item_code item_description category storage source received_date donation_date_on_record sorted_on date_on_label est_days_left est_basis cases_on_hand lbs location posted_to_portal cases_on_open_orders',
+    gets_food_by: 'partner_id type zip town gets_food_by has_cooler has_freezer cold_storage_pallets dry_storage_pallets can_take_same_day_offer',
+    distribution_type: 'date partner_id distribution_type start_time food_drop_time expected_households pallets_planned cancelled cancel_reason',
+    delivery_or_pickup: 'order_no partner_id requested_date delivery_or_pickup time_partner_chose status comment_box total_cases_ordered',
+    stop_type: 'date driver stop_type who order_no window_given handwritten_note',
+    collected_by: 'pickup_date weekday store_id collected_by category_as_entered pounds',
+    line_result: 'order_no line_result'
+  };
+  async function minimalCSV(file) {
+    const text = new TextDecoder('utf-8', {fatal:true}).decode(await file.arrayBuffer());
+    const lines = [];
+    let row = [], cell = '', quoted = false, cols, kind, width;
+    function finishRow(){
+      row.push(cell); cell='';
+      if(row.length===1 && !row[0]) { row=[]; return; }
+      if(!cols){
+        row = row.map(v=>v.trim());
+        kind = Object.keys(fields).find(k=>row.includes(k));
+        if(!kind || new Set(row).size!==row.length) throw new Error('Check the CSV headers in '+file.name);
+        width = row.length;
+        const allow = new Set(fields[kind].split(' '));
+        cols = row.map((name,i)=>allow.has(name)?i:-1).filter(i=>i>=0);
+      }
+      if(row.length!==width) throw new Error('Check the column count in '+file.name);
+      lines.push(cols.map(i=>'"'+row[i].replaceAll('"','""')+'"').join(','));
+      row=[];
+    }
+    for(let i=0;i<text.length;i++){
+      const c=text[i];
+      if(c==='"'){
+        if(quoted && text[i+1]==='"'){cell+='"';i++;}
+        else quoted=!quoted;
+      } else if(!quoted && c===','){row.push(cell);cell='';}
+      else if(!quoted && (c==='\n'||c==='\r')) finishRow();
+      else cell+=c;
+    }
+    if(quoted) throw new Error('Unclosed quotation in '+file.name);
+    if(cell || row.length) finishRow();
+    return {name:kind+'.csv', text:lines.join('\n')+'\n'};
   }
 
   function resetPreview() {
@@ -40,7 +83,7 @@
     });
     return {
       choices,
-      files: await Promise.all(chosen.map(async file => ({name: file.name, text: await file.text()}))),
+      files: await Promise.all(chosen.map(minimalCSV)),
       version: S && S.version,
       day: dialog.querySelector('[data-export-day]').value || ''
     };
@@ -81,7 +124,7 @@
         select.addEventListener('change', () => {
           preview = null;
           dialog.querySelector('[data-export-apply]').hidden = true;
-          message('Select Check exports again to review your choices before applying.', '');
+          message(requestBody.restore_sample ? 'Select Review original sample again to check your choices.' : 'Select Check exports again to review your choices before applying.', '');
         });
         label.append(select);
         area.append(label);
@@ -90,7 +133,7 @@
   }
 
   async function previewExports() {
-    if (chosen.length!==6) return message('Choose all six export files together.', 'warn');
+    if (![6,7].includes(chosen.length)) return message('Choose the five core files plus order lines, store pickups or both.', 'warn');
     if (chosen.some(f=>f.size>20*1024**2) || chosen.reduce((sum,f)=>sum+f.size,0)>32*1024**2) return message('Choose CSVs under 20 MB each and 32 MB combined.', 'warn');
     const button = dialog.querySelector('[data-export-preview-button]');
     const inputs = dialog.querySelectorAll('input, select');
@@ -133,6 +176,31 @@
     }
   }
 
+  async function restoreSample() {
+    const button = dialog.querySelector('[data-export-restore]');
+    button.disabled = true;
+    message('Checking the bundled sample plan. The active plan stays unchanged.', '');
+    try {
+      const choices = {};
+      if (requestBody?.restore_sample) dialog.querySelectorAll('[data-local-entry]').forEach(select => {
+        if (select.value) choices[select.dataset.localEntry] = select.value;
+      });
+      resetPreview();
+      const body = {restore_sample: true, choices, version: S && S.version};
+      requestBody = body;
+      const result = await api('/api/exports/preview', body);
+      if (requestBody !== body) return;
+      if (result.error) throw new Error(result.error);
+      requestBody = body; preview = result; previewSummary(result);
+      dialog.querySelector('[data-export-apply]').hidden = !!result.blockers?.length;
+      message(result.blockers?.length ? 'Resolve the conflicts below. The plan is unchanged.' : 'Sample preview ready. Review the totals before applying.', '');
+    } catch (error) {
+      message(error.message || 'Could not check the sample exports.', 'warn');
+    } finally {
+      button.disabled = false;
+    }
+  }
+
   function createDialog() {
     if (dialog) return dialog;
     dialog = make('dialog', {'aria-label': 'Update plan from CSV exports', 'data-export-dialog': ''});
@@ -142,7 +210,7 @@
     const close = make('button', {type: 'button', class: 'btn small'}, 'Close');
     close.addEventListener('click', () => dialog.close());
     top.append(close);
-    const explanation = make('p', {class: 'small dim'}, 'Synthetic data only. Approved files are saved on this server. Upload the current inventory, partners, distribution calendar, orders, delivery sheets and store-pickup exports. ClaimFresh identifies them from their columns. This creates a preview first. It does not write to Primarius, send messages or replace the active plan until staff apply it.');
+    const explanation = make('p', {class: 'small dim'}, 'Choose inventory, partners, distribution calendar, orders and delivery sheets. Add order lines for warehouse request history, store pickups for expected arrivals, or both. Synthetic records only. The browser removes partner names and unused columns before preview. Approved exports stay on this server.');
     const input = make('input', {type: 'file', accept: '.csv,text/csv', multiple: ''});
     input.style.cssText = 'width:100%;margin:8px 0';
     input.addEventListener('change', () => {
@@ -161,7 +229,9 @@
     check.addEventListener('click', previewExports);
     const apply = make('button', {type: 'button', class: 'btn primary', 'data-export-apply': '', hidden: ''}, 'Apply approved exports');
     apply.addEventListener('click', applyExports);
-    actions.append(check, apply);
+    const restore = make('button', {type: 'button', class: 'btn small', 'data-export-restore': ''}, 'Review original sample');
+    restore.addEventListener('click', restoreSample);
+    actions.append(check, apply, restore);
     dialog.append(top, explanation, input, files, dayLabel, note, results, actions);
     document.body.append(dialog);
     filesLabel();
