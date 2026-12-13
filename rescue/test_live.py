@@ -43,6 +43,45 @@ class LiveTest(TestCase):
             "source_key": freshness.summary(self.app)["source_key"], "initials": "MT"})
         self.assertEqual(code, 200, result)
 
+    def accepted_offer(self, pid="P-040"):
+        offer = self.app.approve(pid, "http://localhost")
+        self.check(offer)
+        self.app.mark_sent(offer, "sms")
+        self.app.respond(offer, offer["lines"])
+        self.assertEqual(offer["status"], "accepted")
+        return offer
+
+    def test_trip_cutoff_after_transport_checks(self):
+        o = self.accepted_offer()
+        self.app.minute = "08:29"
+        self.app.keep_up()
+        self.assertTrue(self.app.confirm_transport(o, True, True))
+        self.app.minute = "08:30"
+        self.app.keep_up()
+        self.assertIn("8:30 AM", self.app.staff_offer(o)["trip_issue"])
+        self.assertFalse(self.app.set_status(o, "confirmed"))
+        code, _ = self.post("/api/offers/" + o["id"] + "/confirm", {})
+        self.assertEqual(code, 409)
+        code, _ = self.post("/api/decisions", {"offer": o["id"], "action": "confirm",
+                            "revision": shared.revision(o), "nonce": "1234567890abcdef12345678"})
+        self.assertEqual(code, 409)
+        self.app.minute = "10:30"
+        self.app.keep_up()
+        self.assertFalse(self.app.confirm_transport(o, True, True))
+        self.assertEqual(o["status"], "accepted")
+        self.assertFalse(self.app.view()["sheet"])
+        self.assertTrue(self.app.set_status(o, "cancelled"))
+
+    def test_accepted_before_deadline_can_load_until_trip(self):
+        o = self.accepted_offer("P-024")
+        self.app.minute = "08:31"
+        self.app.keep_up()
+        self.assertTrue(self.app.confirm_transport(o, True, True))
+        self.assertTrue(self.app.set_status(o, "confirmed"))
+        self.app.minute = "11:00"
+        self.app.keep_up()
+        self.assertTrue(self.app.view()["sheet"])
+
     def test_mode_isolation_and_clock(self):
         for path, body in (("settings", {"plan_time":"06:30"}), ("settings", {"follow_clock":False}),
                            ("reset", {}), ("handoff/apply", {})):

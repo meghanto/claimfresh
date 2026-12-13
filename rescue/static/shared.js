@@ -101,8 +101,8 @@ document.addEventListener('click',e=>{
         result=await response.json();
 
         queue.shift();
-        if(result.error) notice=pending.partner+' · '+result.error;
-        paint(notice||'Saved');
+        if(result.error && !result.trip_blocked) notice=pending.partner+' · '+result.error;
+        paint(notice||(result.trip_blocked?'':'Saved'));
         if(notice)status.classList.add('attention');
       }
       await refresh(true);

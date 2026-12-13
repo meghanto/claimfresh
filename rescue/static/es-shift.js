@@ -1,5 +1,9 @@
 // Staff controls and operational copy. Exported names and partner messages stay verbatim.
 window.cfSpanishShift = {
+  'Check trip':'Revisar viaje','Trip cutoff passed':'Plazo de carga vencido','Trip time unavailable':'Hora del viaje desconocida',
+  'Withdraw and release cases':'Retirar la oferta y liberar cajas',
+  'Cases are still reserved. Check with the warehouse and partner before releasing them.':'Las cajas siguen reservadas. Consulte al almacén y al socio antes de liberarlas.',
+  'Did the food leave? If it did, keep the cases reserved and reconcile in Primarius. Otherwise, withdraw the offer after notifying the partner.':'¿Salieron los alimentos? Si salieron, mantenga la reserva y revise Primarius. Si no, avise al socio antes de retirar la oferta.',
   'Planning':'Planificación','Live · Houston':'En vivo · Houston','Planning · Clock on':'Planificación · Reloj activo',
   '1 · Review':'1 · Revisar','2 · Check and send':'2 · Verificar y enviar','2 · Practice sending':'2 · Simular envío',
   '3 · Await reply':'3 · Esperar respuesta','3 · Reply overdue':'3 · Plazo vencido','4 · Confirm for warehouse':'4 · Confirmar para almacén',

@@ -871,14 +871,15 @@ def plan(world, settings, extra=(), held=(), blocked=frozenset(), asked=frozense
         why = [f"Hands out food {nice_date(d['date'], today)} at {clock(d['start'])} "
                f"to about {d['households']} households", trip["text"],
                f"About {pv['miles']:.0f} miles from the warehouse, {pv['travel']} minutes"]
-        leaving = [ln["via"]["leaves"] for ln in lns if ln["via"]["kind"] in PLANNED and ln["via"]["day"] == today]
-        # An extra pickup needs time for a round trip, loading and the handoff.
+        # Keep the actual trip limit per line. A partner can decline the earliest line.
         for ln in lns:
-            if ln["via"]["kind"] == "extra":
+            via = ln["via"]
+            ln["handoff_by"] = via["leaves"] if via["kind"] in PLANNED else 1440
+            if via["kind"] == "extra":
                 event = ln["dist"]
                 start = (event["date"] - today).days * 1440 + (minutes(event["start"]) or 0)
-                leaving.append(start - settings["drop_lead_minutes"] - settings["load_minutes"] - 2 * pv["travel"])
-        latest_reply = min([1439] + leaving)
+                ln["handoff_by"] = start - settings["drop_lead_minutes"] - settings["load_minutes"] - 2 * pv["travel"]
+        latest_reply = min(1439, min(ln["handoff_by"] for ln in lns))
         answer_by = max(now, min(now + settings["answer_minutes"], latest_reply))
         needs = sorted({by_id[ln["pallet_id"]]["storage"] for ln in lns} & COLD)
         if needs:
@@ -898,6 +899,7 @@ def plan(world, settings, extra=(), held=(), blocked=frozenset(), asked=frozense
             "lines": [{"pallet_id": ln["pallet_id"], "cases": ln["cases"], "lbs": ln["lbs"],
                        "can_split": ln["can_split"],
                        "via": ln["via"]["kind"],
+                       "handoff_by": ln["handoff_by"],
                        "arrives": clock(f"{by_id[ln['pallet_id']]['at_dock'] // 60:02d}:{by_id[ln['pallet_id']]['at_dock'] % 60:02d}")
                        if (by_id[ln["pallet_id"]].get("at_dock") or 0) > now else ""} for ln in lns],
         })

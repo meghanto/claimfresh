@@ -667,6 +667,7 @@ class App:
 
     def staff_offer(self, offer):
         row = dict(offer, past_cutoff=self.past_cutoff(offer), order_hold=holds.blocked(self, offer),
+                   trip_issue=self.trip_issue(offer),
                    revision=shared.revision(offer), overdue=self.overdue(offer),
                    minutes_left=self.minutes_left(offer), proposed_deadline="")
         if offer["status"] == "draft" or row["overdue"]:
@@ -759,8 +760,22 @@ class App:
         self.save()
         return True
 
+    def trip_issue(self, offer):
+        """Recheck the loading window, independently of the partner's reply deadline."""
+        if offer["status"] != "accepted":
+            return ""
+        now = engine.minutes(self.local_time() if self.state.get("live") else self.state["settings"]["plan_time"])
+        limits = [line.get("handoff_by", offer.get("latest_reply"))
+                  for line in offer["lines"] if line.get("accepted")]
+        if now is None or not limits or None in limits:
+            return "Trip time unavailable"
+        end = min(limits)
+        if now >= end:
+            return "Trip cutoff passed · " + engine.clock(f"{end // 60:02d}:{end % 60:02d}")
+        return ""
+
     def set_status(self, offer, status):
-        if status == "confirmed" and holds.blocked(self, offer):
+        if status == "confirmed" and (self.trip_issue(offer) or holds.blocked(self, offer)):
             return False
         if status == "confirmed" and not (offer.get("transport_confirmed") and offer.get("receiving_confirmed")):
             return False
@@ -775,7 +790,7 @@ class App:
         return True
 
     def confirm_transport(self, offer, transport, receiving):
-        if offer["status"] != "accepted" or self.past_cutoff(offer):
+        if offer["status"] != "accepted" or self.past_cutoff(offer) or self.trip_issue(offer):
             return False
         offer["transport_confirmed"] = bool(transport)
         offer["receiving_confirmed"] = bool(receiving)
@@ -1106,6 +1121,8 @@ class Handler(BaseHTTPRequestHandler):
                     o["message"] = str(data.get("message", ""))[:4000]
                     app.save()
                     return self.send(o)
+                if parts[3] in ("transport", "confirm") and app.trip_issue(o):
+                    return self.send({"ok": False, "error": app.trip_issue(o)}, 409)
                 if parts[3] == "transport":
                     if data.get("version", app.state["version"]) != app.state["version"]:
                         return self.send({"ok": False}, 409)

@@ -41,6 +41,7 @@ In the synthetic records below, a Conroe pantry is picking up **70 cases at 8:30
 | --- | --- |
 | An order conflicts with a partner’s instructions | Open **Loading checks**. Verify the order, record the follow-up and mark it resolved once verified. |
 | The partner missed the deadline | The link closes and the cases stay reserved. Release them or notify the partner and extend the deadline if the trip still allows it. |
+| The partner accepted but the loading or pickup cutoff passed | Open **Check trip**. The cases stay reserved and off the pull sheet. If they left, reconcile in Primarius. If they stayed, notify the partner before withdrawing and releasing them. |
 | The order quantities changed | Expand **Order differences** on the linked offer to compare ordered, released and picked quantities where available. |
 | A new order or truck arrived between exports | Record it under **More → Trucks and orders**. When the next export arrives, use **More → Update exports** to match records and avoid double counting. |
 | Food still needs a destination | Search `status:unplaced` or open **More → Morning summary → Distribution gaps** to check the remaining options. |
@@ -57,6 +58,8 @@ ClaimFresh subtracts cases already committed to orders and gives earlier cutoffs
 Where a product and label date match the [Houston Food Bank donation guidelines](p1-extras/docs/hfb_donation_guidelines.md), that rule sets the planning cutoff. Estimates and unmatched rules are flagged for review. Pallets past cutoff and frozen food without a recorded label date stay out of offers. Staff still assess food condition and safety.
 
 ## Prototype assumptions
+
+Use the [food bank interview questions](rescue/pilot-questions.md) to check these assumptions against a recent shift.
 
 **The bundled records are synthetic.** An offer is a proposal. Only a partner reply establishes acceptance, and only a warehouse record tells us what actually moved. The sample cannot establish pounds saved, staff time saved or partner response rates.
 

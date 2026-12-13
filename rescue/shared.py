@@ -29,6 +29,8 @@ def decide(app, data):
         actor = (o or {}).get("updated_by", "another session")
         return {"error": f"Offer changed by {actor}. Review the latest record before saving again."}
     action = data.get("action")
+    if action in ("transport", "confirm") and trial.trip_issue(o):
+        return {"error": trial.trip_issue(o), "trip_blocked": True}
     if app.state.get("live"):
         if action in ("undo", "clear"):
             return {"error": "Live history is preserved. Record a correction after checking with the partner and warehouse."}
