@@ -2,7 +2,21 @@
 
 ClaimFresh helps Montgomery County Food Bank’s Retail Sourcing Coordinator find partners who can distribute near-date food in time. It checks upcoming pickups and deliveries first, so staff can add food to a trip that’s already scheduled.
 
-The coordinator reviews each offer, records the partner’s answer and gives the warehouse a printable pick list. Staff make the final decisions about food condition, capacity and placement.
+The **Today** queue brings together loading checks, proposed offers and partner replies. Warehouse staff get a printable pick list once the coordinator verifies the placement in Primarius.
+
+[Run ClaimFresh locally](rescue/README.md#how-to-try-it) · [Set up a shared desk](rescue/HOSTING.md) · [Open the operating guide](rescue/README.md)
+
+## What needs attention today?
+
+Start with **Loading checks**. Today’s order conflicts and committed pallets at or past cutoff appear first. Search by order number to open a check without leaving the queue.
+
+For example, the pantry on **SO900430** reported it had no freezer space. The warehouse had already picked six cases of fish and three cases of frozen meals. ClaimFresh blocks add-ons to that order while staff check whether the food has left and confirm what the pantry can receive. The checkout time differs from the driver’s window, but that difference alone doesn’t block an order.
+
+<img src="docs/screenshots/order-check.png" width="580" alt="Order SO900430 shows the partner’s freezer restriction, nine picked cases, and fields for the staff owner and verified outcome.">
+
+Enter initials and an action to **Save follow-up**. After checking the source, record the outcome and **Mark resolved**. If the evidence changes, the check reopens. Staff can print the warehouse list or download open checks as a CSV. Resolving a check leaves inventory, cutoffs and Primarius records unchanged.
+
+All examples and screenshots use synthetic records.
 
 ## How ClaimFresh recommends an offer
 
@@ -10,13 +24,11 @@ ClaimFresh subtracts cases already committed to orders and prioritizes pallets a
 
 When a product and label date match the [Houston Food Bank donation guidelines](p1-extras/docs/hfb_donation_guidelines.md), the guideline sets the cutoff. If the date is missing or the category has no matching rule, ClaimFresh flags the estimate for staff review. Pallets past cutoff stay out of offers.
 
-**Loading checks** puts today’s order conflicts and committed pallets at or past cutoff first. Staff can assign a follow-up, record what they verified in Primarius and print or download open checks. Resolving a check leaves inventory and cutoffs unchanged. Frozen food without a recorded label date stays out of offers.
-
-Use the search box on **Today** to find an order, partner, food or pallet. Type `rack:C-15-3` to find offers at a rack or `status:unplaced` to find food that still needs a home. Open a result to review it without leaving the queue.
+Frozen food without a recorded label date stays out of offers. Staff can mark a pallet **Require whole pallet** in Inventory when its cases must stay together.
 
 ## From offer to warehouse
 
-The screenshots use synthetic records and follow one pickup through all four steps.
+Follow one pickup from the first proposal to the warehouse. Search **Today** for `partner:P-040`, `order:SO900596` or `rack:C-15-3` to find the records below.
 
 ### 1. The coordinator reviews a proposed add-on
 
@@ -53,7 +65,7 @@ The original 70 cases for order **SO900596** have already been picked. The **War
 
 ## Working across shifts
 
-Open **Tools → Morning summary** to see which cases still need a home. Select a count to inspect the pallets behind it. Distribution gaps highlights pallets that need to move early or have no matching trip. **Order comments** brings possible food matches to the top and flags requests the warehouse may already have handled.
+Search `status:unplaced` for food that still needs a home. In **Tools → Morning summary**, select **Distribution gaps** to find pallets that need to move early or have no matching trip. Open **Order comments** to see possible food matches and requests the warehouse may already have handled.
 
 Staff on the same server can see saved replies and approvals. ClaimFresh flags conflicting edits and keeps unsaved approvals off the warehouse sheet. For a shift without a connection, download **Tools → Offline desk**, record replies, then export the decisions CSV. Back online, choose **Load decisions** to review quantities and conflicts before importing.
 
@@ -61,7 +73,7 @@ Staff on the same server can see saved replies and approvals. ClaimFresh flags c
 
 ## Optional Claude assistance
 
-Claude can interpret driver notes and partner replies, answer questions about the plan and suggest changes to partner limits. The local planner calculates quantities. Staff review changes before applying them. The core workflow runs without an API key.
+Claude can interpret driver notes and partner replies, summarize an order comment, translate a draft, answer planning questions and suggest changes to partner limits. The local planner calculates quantities. Staff review changes before applying them. The core workflow and bilingual message templates work without an API key.
 
 ## Before a pilot
 
