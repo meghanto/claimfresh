@@ -60,9 +60,7 @@ Run all checks from the project root with `python3 -m unittest discover -s rescu
 
 ### Review and hand off a shift
 
-Use **Tools → Morning summary** to open the case breakdown, scheduled mobile markets and three-day calendar review. The latter uses [Morning Move’s product mappings](https://github.com/darkzOGx/morning-move/blob/4d17160a0e169efc8d34edb87b5bebcd99b81c3b/rules/product_rules.csv), adapted with permission. It compares export dates with the last scheduled distribution across the network. An individual partner still needs a feasible trip. The Houston Food Bank donation guideline remains the active cutoff.
-
-The three-day review also runs [Morning Move’s planner](https://github.com/darkzOGx/morning-move/blob/4d17160a0e169efc8d34edb87b5bebcd99b81c3b/morning_move.py) on the exports, with permission. Its suggestions, order requests and checks are searchable. This comparison uses a 25 lb per household planning assumption and excludes local holds and replies. Use Today for actual offers under ClaimFresh’s 20 lb limit and staff checks.
+Open **Tools → Morning summary → Distribution gaps** to find food whose last matching distribution falls before its cutoff or has no match. This view uses the current planning window, staff date adjustments and the same trip and storage checks as Today. It excludes cases on orders, held for partners or already placed. Staff still verify capacity. **Mobile markets** lists upcoming events to discuss with Programs.
 
 **Order comments** matches bread, milk and produce requests in English or Spanish. Clear the matches filter to see other comments. A confirmed order, placeholder or warehouse addition calls for checking the original order. A blank line result leaves the outcome unknown. Freezer restrictions in the loaded order comments exclude frozen proposals for that partner until the source is reviewed and corrected.
 

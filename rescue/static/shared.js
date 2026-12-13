@@ -11,13 +11,10 @@ function showProductRules(partner){
   const ids=partner?new Set(S.proposed.find(o=>o.partner_id===partner)?.lines.map(l=>l.pallet_id)):null;
   const rows=S.pallets.filter(p=>!ids||ids.has(p.id));
   dlg.innerHTML=`<form method="dialog" class="row"><h2>${partner?'Pallet details · '+esc(partner):'Product rules'}</h2><span class="grow"></span><button class="btn small">Close</button></form>
-    <p>ClaimFresh uses the active cutoff. The Morning Move mapping is a reference for staff review.</p>
     <label>Search by food, rack or pallet <input type="search"></label>
     ${rows.map(p=>`<article><h3>${esc(p.item)} · ${esc(p.id)} · ${esc(p.location)}</h3>
       <b>Active cutoff · ${esc(p.use_by)}</b><p>${esc(p.guideline.text)} ${esc(p.date_assessment.text)}</p>
-      <p>Last eligible distribution · ${esc(p.last_distribution)}<br>${p.can_split?'Case splits allowed':'Whole pallet only'}${p.rule_details?.mixed_pallet?' · Check each box':''}</p>
-      <details><summary>Reference · ${esc(p.rule_details?.confidence)}</summary>
-      <p>${esc(p.rule_details?.summary)} ${p.rule_details?.freeze_option?'Ask staff about freezing.':''} ${p.rule_details?.whole_pallet?'Check whether this product must stay together.':''}</p></details></article>`).join('')}`;
+      <p>Last eligible distribution · ${esc(p.last_distribution)}<br>${p.can_split?'Case splits allowed':'Whole pallet only'}</p></article>`).join('')}`;
   dlg.querySelector('input').oninput=e=>dlg.querySelectorAll('article').forEach(a=>a.hidden=!a.textContent.toLowerCase().includes(e.target.value.toLowerCase()));
   document.body.append(dlg);dlg.onclose=()=>dlg.remove();dlg.showModal();
 }

@@ -108,15 +108,5 @@
       addReview(div, 'comment', rows[i].order_no, text => { output.textContent = text; div.append(output); });
     });
   }
-  function install() {
-    const preferences = document.getElementById('preferences');
-    if (!preferences || preferences.querySelector('[data-comms-open]')) return;
-    const row = document.createElement('div'); row.className = 'row';
-    row.innerHTML = '<button class="btn small" data-comms-open>Partner drafts</button><button class="btn small" data-comments-open>Order comments</button>';
-    row.addEventListener('click', event => { if (event.target.dataset.commsOpen !== undefined) showAll(); if (event.target.dataset.commentsOpen !== undefined) showComments(); });
-    preferences.append(row);
-  }
-  window.ClaimFreshCommunications = {showDraft, showAll, showComments, install};
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', install);
-  else install();
+  window.ClaimFreshCommunications = {showDraft, showAll, showComments};
 }());

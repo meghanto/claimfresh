@@ -51,7 +51,7 @@ The original 70 cases for order **SO900596** have already been picked. The **War
 
 ## Working across shifts
 
-Open **Tools → Morning summary** to see which cases still need a home. Select a count to inspect the pallets behind it. The three-day review flags gaps in the distribution calendar. **Order comments** brings possible food matches to the top and flags requests the warehouse may already have handled.
+Open **Tools → Morning summary** to see which cases still need a home. Select a count to inspect the pallets behind it. Distribution gaps highlights pallets that need to move early or have no matching trip. **Order comments** brings possible food matches to the top and flags requests the warehouse may already have handled.
 
 Staff on the same server can see saved replies and approvals. ClaimFresh flags conflicting edits and keeps unsaved approvals off the warehouse sheet. For a shift without a connection, download **Tools → Offline desk**, record replies, then export the decisions CSV. Back online, choose **Load decisions** to review quantities and conflicts before importing.
 

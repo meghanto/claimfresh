@@ -84,7 +84,6 @@ class App:
     def load_exports(self):
         """Read the exports. Called at the start and again whenever a file in data/ changes."""
         self.world = engine.load(self.data_dir, self.today)
-        self.comparison = review.export_comparison(self.data_dir, self.world["today"])
         retail = [p for p in self.world["pallets"] if p["source"] == "Retail rescue" and p["lb_case"] > 0]
         by_cat = defaultdict(list)
         for p in retail or self.world["pallets"]:
@@ -495,12 +494,11 @@ class App:
                 if overdue:
                     row["date_assessment"] = dict(assessment, text="Past planning cutoff. Keep off new offers. " + assessment["text"])
                 checks.append(row)
+        review.enrich(self, pl, pallets)
         return {
             "plan_id": handoff._plan_id(self),
-            "calendar_review": review.calendar_review(self),
-            "comparison": self.comparison,
+            "calendar_review": review.calendar_review(self, pallets),
             "markets": review.markets(self),
-            "rule_transparency": review.enrich(self, pl, pallets),
             **communications.build(self.world, offers, self.data_dir, self.state["settings"]["look_ahead"], pallets),
             "checks": checks, "export_day": today.isoformat(),
             "conflicts": conflicts,

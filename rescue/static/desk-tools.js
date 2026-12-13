@@ -94,7 +94,7 @@
         ${metric('checks','Loading checks',total(checks),'Open-order and label checks')}
       </section>
       <section class="cf-summary-note"><h3>Staff still decide</h3><p>Food condition, label interpretation, partner capacity, transport space and final placement stay with staff. ClaimFresh keeps a working list and handoff sheet.</p></section>
-      <div class="row"><button type="button" class="btn small" data-calendar>Three-day review · ${S.calendar_review.filter(r=>r.gap).length} pallets need an earlier distribution</button>
+      <div class="row"><button type="button" class="btn small" data-calendar>Distribution gaps · ${S.calendar_review.filter(r=>r.gap).length} pallets</button>
       <button type="button" class="btn small" data-markets>Mobile markets · ${S.markets.length}</button>
       <button type="button" class="btn small" data-reset-display>Reset display choices</button></div>`;
     const node = dialog('Morning summary', content, 'cf-desk-dialog cf-summary-dialog');
@@ -114,18 +114,13 @@
 
   function calendarReview() {
     const rows=S.calendar_review;
-    const dlg=dialog('Three-day date review',`
-      <p>Morning Move’s product mappings applied to the export. Last distribution means the last day on the network calendar, before checking partner capacity. ClaimFresh’s active cutoffs still govern offers.</p>
-      ${S.comparison.error ? `<p class="note">${esc(S.comparison.error)}</p>` : `<div class="row">
-        <button class="btn small" data-compare="offers">Suggestions · ${S.comparison.offers.length}</button>
-        <button class="btn small" data-compare="requests">Order requests · ${S.comparison.requests.length}</button>
-        <button class="btn small" data-compare="checks">Date checks · ${S.comparison.checks.length}</button></div>`}
-      <div class="row"><label>Find food or pallet <input type="search"></label><label><input type="checkbox"> Only earlier last distributions</label></div>
-      <p role="status"></p><div class="box cf-drill-table"><table><thead><tr><th>Food · rack</th><th>Free in export</th><th>Active cutoff</th><th>Reference date</th><th>Last distribution</th></tr></thead>
-      <tbody>${rows.map(r=>`<tr><td><b>${esc(r.item)}</b><br>${esc(r.id)} · ${esc(r.location)}
-        <details><summary>${esc(r.basis)}</summary>${esc(r.rule.confidence)} · ${esc(r.rule.summary)}</details></td>
-        <td>${number(r.cases)}</td><td>${esc(r.active||'Check date')}</td><td>${esc(r.reference)}</td>
-        <td><span class="chip ${r.gap?'warn':''}">${esc(r.last||'None')}</span></td></tr>`).join('')}</tbody></table></div>`);
+    const dlg=dialog('Distribution gaps',`
+      <p>These cases are still available, including proposed cases. The last matching distribution accounts for trip timing and storage. Confirm capacity with the partner.</p>
+      <div class="row"><label>Find food or pallet <input type="search"></label><label><input type="checkbox" checked> Only gaps</label></div>
+      <p role="status"></p><div class="box cf-drill-table"><table><thead><tr><th>Food · rack</th><th>Available</th><th>Cutoff</th><th>Last matching distribution</th></tr></thead>
+      <tbody>${rows.map(r=>`<tr><td><b>${esc(r.item)}</b><br>${esc(r.id)} · ${esc(r.location)}</td>
+        <td>${number(r.cases)}</td><td>${esc(r.active)}</td>
+        <td><span class="chip ${r.gap?'warn':''}">${esc(r.last||'No match')}</span></td></tr>`).join('')}</tbody></table></div>`);
     const filter=()=>{
       const term=dlg.querySelector('[type=search]').value.trim().toLowerCase();
       const only=dlg.querySelector('[type=checkbox]').checked;
@@ -137,22 +132,6 @@
       dlg.querySelector('[role=status]').textContent=number(count)+' pallets · '+number(cases)+' cases';
     };
     dlg.oninput=filter;filter();
-    dlg.querySelectorAll('[data-compare]').forEach(button => button.onclick = () => {
-      const kind = button.dataset.compare;
-      const columns = {offers:['Partner','Pallet','Food','Cases','Handoff','Distribution','Reason'],
-        requests:['Order','Partner','Comment','Possible pallets and racks'],
-        checks:['Pallet','Food','Rack','Committed','Date rule']}[kind];
-      const records = S.comparison[kind];
-      const panel = dialog('Morning Move · ' + button.textContent,`
-        <p class="note warn">Export comparison only. Local holds, replies and changes are excluded.
-        Review availability, cutoffs and transport in Today before contacting a partner.</p>
-        <label>Search <input type="search" placeholder="Partner, pallet or food"></label>
-        <div class="box cf-drill-table"><table><thead><tr>${columns.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead>
-        <tbody>${records.map(row=>`<tr>${row.map(cell=>`<td>${esc(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
-      panel.querySelector('input').oninput = e => panel.querySelectorAll('tbody tr').forEach(row => {
-        row.hidden = !row.textContent.toLowerCase().includes(e.target.value.trim().toLowerCase());
-      });
-    });
   }
 
   function addTodayButton() {
