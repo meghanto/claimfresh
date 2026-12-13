@@ -1,10 +1,10 @@
 (() => {
   const actions=$('#file-actions');
-  for(const [file,name] of [['morning-summary.html','Printable summary'],['move-list.csv','Move list CSV'],['offer-drafts.txt','Drafts'],['decisions.csv','Download decisions']]){
+  for(const [file,name] of [['morning-summary.html','Printable summary'],['move-list.csv','Move list CSV'],['offer-drafts.txt','Draft messages (.txt)'],['decisions.csv','Download decisions']]){
     const a=document.createElement('a');
     a.href='/api/handoff/'+file;a.textContent=name;a.className='btn small';
     if(file.endsWith('.html')){a.target='_blank';a.rel='noopener'}else a.download=file;
-    actions.append(a);
+    $('#report-files').append(a);
   }
   const open=document.createElement('button');
   open.type='button';open.className='btn small';open.textContent='Load decisions';

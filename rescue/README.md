@@ -32,7 +32,7 @@ Reply windows are bounded by the scheduled handoff. When a window closes, the pa
 
 ## How to try it
 
-You need Python 3. Nothing to install for the main app.
+Use Python 3.10 or newer with the system time zone database. The main app uses the Python standard library.
 
 1. Open a terminal in this repo's top folder.
 2. Run `python3 rescue/app.py`
@@ -44,7 +44,7 @@ You need Python 3. Nothing to install for the main app.
 2. In **Inventory**, expand a product to see pallet details. The supplied export has no split flag. Select **Require whole pallet** only when staff confirm that handling restriction. A pallet with committed cases or insufficient partner capacity stays unplaced. Review existing holds before changing the rule.
 3. In **Today**, search by partner, food, pallet or rack. Review the trip, storage and proposed quantities. Expand **Order differences** when the add-on is linked to an order. Approve the draft, choose the contact channel, send it outside ClaimFresh, and click **I sent this offer** to start the shown reply window. The reply link runs on this computer only.
 4. Open the partner page, select quantities and reply. For a whole pallet the partner can take all or none. After a partial acceptance, check where the balance went. Record pickup and receiving checks, verify Primarius, then confirm. A late reply is rejected. Staff can release the hold or, after notifying the partner, extend a feasible deadline.
-5. Print the **Warehouse sheet**. Its **Call list** separates overdue replies, pending replies and drafts. Record any phone decisions in the app. After a pull, save a staged, completed or exception outcome. Completed or otherwise recorded rows stay off a reprint to prevent duplicate pulling.
+5. Print the **Warehouse sheet**. **Tools → Call list** separates overdue replies, pending replies and drafts. Record any phone decisions in the app. After a pull, save a staged, completed or exception outcome. Completed or otherwise recorded rows stay off a reprint to prevent duplicate pulling.
 
 ### Refresh the exports
 
@@ -70,7 +70,7 @@ Open **Tools → Morning summary → Distribution gaps** to find food whose last
 
 **Order comments** matches bread, milk and produce requests in English or Spanish. Clear the matches filter to see other comments. A confirmed order, placeholder or warehouse addition calls for checking the original order. A blank line result leaves the outcome unknown. Freezer restrictions in the loaded order comments exclude frozen proposals for that partner until the source is reviewed and corrected.
 
-**Download decisions** includes a blank row per proposed pallet and records of previous decisions. Keep IDs and offered counts intact. For each partner, fill every proposed row with the same status and initials in `read_by`. For `accepted`, enter accepted cases per line, including zero for declined items. Use `declined` if the partner takes nothing. Use `confirmed` only after staff have verified transport and receiving and entered 1 in both check columns. Every status after `draft` also needs its actual `sent_channel` and the shown `respond_by` deadline. Leave untouched proposals blank. **Load decisions** previews changes and skips existing or mismatched offers. Review skipped rows manually.
+**Tools → Download reports and decisions → Download decisions** includes a blank row per proposed pallet and records of previous decisions. Keep IDs and offered counts intact. For each partner, fill every proposed row with the same status and initials in `read_by`. For `accepted`, enter accepted cases per line, including zero for declined items. Use `declined` if the partner takes nothing. Use `confirmed` only after staff have verified transport and receiving and entered 1 in both check columns. Every status after `draft` also needs its actual `sent_channel` and the shown `respond_by` deadline. Leave untouched proposals blank. **Load decisions** previews changes and skips existing or mismatched offers. Review skipped rows manually.
 
 **Offline desk** works from a saved HTML file. It stores changes in that browser when storage is available. Export the decisions CSV before closing or moving computers. Import it on the same plan. Keep a copy until the shared desk shows the saved decisions. See [shared server setup](HOSTING.md) for sign-in and storage.
 
@@ -118,96 +118,37 @@ For plan questions, Claude receives the question and the fixed instructions for 
 
 With an API key, **Summarize with Claude** sends the selected order comment and **Translate with Claude** sends the selected English draft. Both actions require a click. Check the wording, units and quantities against the original. English and Spanish templates also work without a key.
 
-## What's real and what's faked
+## What is implemented, and what remains a demo
 
-**Works today:**
+ClaimFresh reads the supplied exports, subtracts cases already committed to orders, ranks near-date pallets, proposes feasible placements and records the full staff-reviewed offer loop. It recalculates after a partial reply, a staff-entered arrival or a new order. The warehouse sheet records actual handling without changing Primarius, inventory or accepted quantities.
 
-- Reads the exports and ranks urgent pallets, net of cases already on orders.
-- Plans all pallets together under each partner's limits, and shows how that compares with placing one pallet at a time.
-- The full offer loop: approve, staff-recorded send, deadline-bound partner answer, plan redone, staff confirmation, warehouse outcome.
-- Incoming food reported by staff joins the plan.
-- Automated checks cover the planner, offers, scenario comparisons, review of pasted replies, stale answers and the optional SDK request using a simulated response.
+The coordinator sends messages. ClaimFresh records the channel and deadline, then gives the partner a response page. By default that page is reachable only from the coordinator's computer. A shared HTTPS host is required for a live partner link. Claude is optional and cannot write to the plan.
 
-**Faked or stubbed for the demo:**
+The bundled data is synthetic. Distances, some travel and loading times, response windows, per-item household limits, same-day availability and retail-truck forecasts are planning assumptions. Confirm them before a pilot. The app does not claim pounds rescued or know truck capacity.
 
-- **Staff send messages.** ClaimFresh records the channel and deadline but does not send or prove delivery. Partner links open on the same computer by default. External access requires an approved host.
-- **Claude is optional.** Automated tests exercise the SDK with a simulated response. Verify the server’s key with a planning question before a pilot.
-- **The per-item limit is our assumption:** at most 6 lb of any one item per household. Storage on file and the 20 lb ceiling are firm.
-- **Miles are estimated.** The sample has no distances. `zip_miles.csv` holds our estimate of road miles from the warehouse (1 Food for Life Way, Conroe 77385) to each ZIP code, from 5 to 42 miles. Staff told us the real range is 5 to 48. Staff should correct the file.
-- **Other timing figures are our assumptions:** 40 mph, the dock opens at 8:00, and a partner gets up to 90 minutes to answer. A delivery that is not on a sheet yet is assumed to leave at 6 AM and arrive by noon. Unloading at an earlier stop is assumed to take 20 minutes. A partner's own vehicle is assumed to load in 15 minutes, like a truck.
-- **What a retail truck brings is an estimate:** what the same stores gave on the same weekday in the one-week pickup log. Staff would correct it at the dock.
-- **Trucks.** When a partner has a delivery today, the app says "ask dispatch if there is room." It doesn't know truck space.
-- **The next export.** Use Update exports for reconciliation. Staff check suggested matches before replacing local records.
-- **No orders arrive during the sample day.** Every order in the sample was placed before Dec 11, so the demo adds one by hand.
-- **Planning time.** Click the header clock to use the current Houston time once, follow it continuously, enter a time or move 30 minutes in either direction. Manual changes pause the clock. The export still determines the planning day. Undo and redo apply to clock changes, offers, replies, warehouse work, imports and resets. Automatic ticks do not use a history slot. The server retains up to 60 recent edits in memory. The offline file keeps its own undo history until the page closes or reloads.
-- The sample's "can take a same-day offer" field is invented, as the organizers note.
+Click the header clock to set the current Houston time once, follow it continuously, enter a planning time or move 30 minutes. The export determines the planning day. Undo and redo cover planning actions, including sends, replies, warehouse records, imports and resets. Automatic clock ticks do not use a history slot. The shared desk retains the last 60 edits in memory. The offline desk has its own temporary history.
 
-## Rules from food bank staff (December 12)
+## Planning rules and staff review
 
-- **Food bank trucks add no same-day trips.** Trucks are the limit. A partner's own extra trip to the dock the same day can happen. Staff do not call partners to ask today, because they are understaffed. The offer link stands in for that call.
-- **Trucks start moving at 6 AM and take 15 minutes to load.**
-- **A truck serves at most two big partners, then comes back.** So trucks return often, and each run leaves at the time marked on its sheet. A run that has left takes nothing more.
-- **Food is dropped at least an hour before a distribution starts.**
-- **Partners are 5 to 48 miles from the warehouse**, so travel time matters.
-- **A household can take about 15 to 20 lb of fresh food.** The plan fills every partner to 15 lb per expected household first, and goes up to 20 only for food that would otherwise have no home. The slider on the plan page moves the ceiling.
-- **The coordinator decides as retail trucks roll in** with store food.
-- Partner capacity rarely fills, and retail food is the bigger unknown.
-- **Planning cutoffs are hard.** When a pallet has a label date and its category matches a Houston Food Bank donation-guideline rule, ClaimFresh uses that rule as the planning cutoff. For example, bread is eligible through two days after its label date, while milk, eggs and deli food must be at least four days before it and cheese at least two days before it. Rules stated in months use calendar months, not a fixed day count. This is an operational planning rule. It does not establish food safety, quality, or acceptance by any organization. When no matching rule exists but the export has a label date, the app provisionally uses the label date. When the export lacks a label date, it provisionally estimates from the date on record and category. Both provisional cases are flagged for staff review. A sorted box retains its original date on record. Staff can only shorten a cutoff after inspecting food. A pallet past its planning cutoff stays off the plan.
+- Food moves only on a scheduled pickup, delivery or approved partner pickup. Food needs to arrive one hour before a distribution. A run that has left cannot receive new food.
+- Food bank trucks do not create new same-day trips. An extra partner pickup can be considered when the partner has its own vehicle and the plan permits it.
+- The plan uses the Houston Food Bank donation-guideline window when both the category and label date match. It is a planning cutoff, not a food-safety determination or an acceptance guarantee.
+- A label date without a matching guideline uses a provisional label-based cutoff. No label date uses a provisional category estimate. Both require staff review. Staff can shorten a cutoff after inspection. ClaimFresh does not extend it.
+- Proposed cases are not accepted food. Staff verify capacity, condition, placement and Primarius before confirmation.
 
-**What the sample says about truck times.** The delivery sheets give each delivery a two-hour window (7 to 9, 8 to 10, 9 to 11 or 10 to 12) and nothing else: no stop order and no truck number. We read the start of the window as the run's departure time, and a handwritten "Moved to 1pm" as a new departure. The sheets fit the two-partner rule: of 36 runs (same driver, day and window), 33 have one or two partners and 3 have three. A truck's arrival is its departure plus the drive, plus 35 minutes for each nearer partner on the same run. Store pickups are all marked "afternoon", with no time, so retail food rolls in after the morning's deliveries.
+## System outline
 
-Two switches on the plan page show what each transport assumption costs. "Partners may collect at the dock on a later morning" applies only to partners who collect their own orders. "Partners may make an extra trip today" applies only to partners with their own vehicle and ranks below every planned trip.
+`engine.py` jointly allocates eligible pallets across feasible partner trips. Earlier cutoffs take priority when slots compete. `app.py` hosts the desk and stores local decisions in `state.json`. The staff and partner pages live in `static/`.
 
-Can the dock load unplanned partner pickups when it is understaffed? In the sample morning plan, turning off extra partner trips reduces proposed placements from 431 to 397 cases after reallocation.
+The partner page and staff desk offer English and Spanish. Food names and staff-entered notes remain in their original language. Food bank staff must review the Spanish before any live use.
 
-## Planning dates and staff review
+## Pilot requirements
 
-ClaimFresh uses the Houston Food Bank donation-guideline categories and label-date windows as the operative planning cutoff where both are present. The guideline is not a safety determination and is not a prediction that another food bank will accept a pallet. Food-safety, condition, capacity and final placement remain staff decisions.
-
-The app clearly marks the date source for every planned pallet:
-
-- **Guideline match:** category and export label date support a guideline planning cutoff.
-- **Label-only provisional:** a label exists but no guideline category matches. The label date is used until staff provide a rule.
-- **Category-estimate provisional:** the export has no label date, so the date on record and category estimate are used until staff check it.
-
-An inspected pallet can receive an earlier cutoff. For a range such as four to six days before the code date, the planner uses the last eligible day, four days before the code date. Month-based rules use calendar months. If an existing offer includes a pallet past cutoff, the app blocks replies and confirmation. Withdraw the offer to release the other cases for replanning.
-
-## Known holes, and what the app does about each
-
-1. **The baseline is not "nothing."** Staff already place short-life food by phone and at mobile markets, and nobody has measured how much. The app makes no claim about pounds saved. "Placed another way" records what staff place themselves, so the food bank would get its first count of what each route moves.
-2. **Trips are the real limit.** The app distinguishes food that can ride a scheduled pickup, delivery or mobile-market drop from food that depends on a partner drive-in. Proposed cases are not acceptances. Staff do not call partners today, so actual acceptance rates are unknown. The app shows the unplaced food and the limiting reason.
-3. **The same-day column is invented in the sample**, so it is only a small tiebreak. An explicit "no" is the one value that rules a partner out. Real knowledge comes from the answers the app records.
-4. **Missing labels need staff review.** A provisional category estimate is used only where the export has no label date. ClaimFresh flags those pallets and lets staff bring the cutoff in after inspecting the food. It never extends a planning cutoff.
-5. **Early distributions.** An earlier version planned about 1,600 lb for 9 and 10 AM distributions the food could not have reached. The one-hour rule and travel time now exclude them.
-6. **Food arriving later in the day.** Timing is per pallet. Food that rolls in at 3 PM is only offered for trips that leave after it arrives: a later truck, a later pickup, or a mobile market drop.
-
-**One honest finding.** The model can compare joint allocation with a pallet-by-pallet baseline. Any displayed difference is a result on the synthetic snapshot, not evidence of food rescued in operation.
-
-**Data:** the organizers' made-up files in `data/`: `p1_inventory_on_hand.csv`, `shared_partners.csv`, `shared_distribution_calendar.csv`, `p3_orders.csv` and `p3_delivery_sheets.csv`. Partner and store IDs only, no names of people.
-
-## How it works
-
-`engine.py` holds the rules. It scores each pallet-and-partner pair (a trip that already exists and that the food can ride counts most, then how soon the partner hands food out) and solves all pallets at once as a min-cost flow, where the shortest-dated food always wins a contested slot. `app.py` is a small web server that keeps offers and replies in its own file, `state.json`. The two pages in `static/` are the staff view and the partner's page.
-
-Both pages use the Civic Console design in `../design/` (rules in `design/README.md`). The server hands out that folder's stylesheet and pictograms at `/design/`, so run the app from this repo with the `design/` folder beside `rescue/`. Pictograms are OpenMoji, CC BY-SA 4.0, credited at the foot of each page. The staff page puts what is happening on the left and what the coordinator decides on the right, with offers ordered by the last time a decision can still work. The timeline from the design mockup is not built.
-
-The partner's page has an English and Spanish switch. Staff can also switch the coordinator desk language. These translations have not been checked by food bank staff, and food names and staff-entered notes stay in their original language. The page shows a call button when the coordinator's office line is set: `RESCUE_COORDINATOR_PHONE="..." python3 rescue/app.py`. Without it the page shows a sentence and no number.
-
-Claude helped build the tool and can interpret a driver's note, a pasted reply or a coordinator's question. For plan questions, `advisor.py` validates the chosen operation and `scenarios.py` computes the answer using the local planner. The model has no write operations.
-
-## What the food bank would need to use this
-
-- **The morning exports:** the Primarius pallet list, the partner list, the Airtable distribution calendar, and the day's orders and delivery sheets.
-- **Who runs it:** the Retail Sourcing Coordinator, after the morning export and again when food arrives.
-- **A place to host it** that partners can reach, and a staff decision on how offers go out: email, text, or both.
-- **The coordinator's office line** for the partner page's call button, and a **staff review of the Spanish wording** before any partner sees it.
-- **Staff answers** to replace our assumptions, mainly how much a household takes and which partners will collect on short notice.
-- **Staff still decide:** every offer, every food safety call, and the Primarius check before food leaves.
-
-## What we'd build next
-
-1. **Host the partner page and send offers by text**, each one approved by staff, so the "yes without a phone call" works outside the demo.
-2. **Test reconciliation with staff**, especially split shipments and partial orders.
+- Current morning exports from Primarius, the partner list, distribution calendar, orders and delivery sheets.
+- A Retail Sourcing Coordinator who reviews offers as food arrives.
+- A shared HTTPS host and approved email or text process for partner links.
+- Confirmed operating assumptions for partner capacity, transport and short-notice pickups.
+- Staff procedures for Primarius review, food-safety decisions and reconciling later exports.
 
 ## Team
 

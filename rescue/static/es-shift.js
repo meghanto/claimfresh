@@ -1,5 +1,11 @@
 // Staff controls and operational copy. Exported names and partner messages stay verbatim.
 window.cfSpanishShift = {
+  'Order differences':'Diferencias del pedido',
+  'Today’s queue':'Cola de hoy','blocked order':'pedido bloqueado','blocked orders':'pedidos bloqueados','offer to review':'oferta por revisar','offers to review':'ofertas por revisar','due soon or overdue':'por vencer o vencidas',
+  'Check before loading':'Revisar antes de cargar','View queue':'Ver cola','Staff initials':'Iniciales',
+  'Download reports and decisions':'Descargar informes y decisiones','Draft messages (.txt)':'Borradores (.txt)',
+  'Stage the extra cases separately for the same pickup.':'Prepare las cajas adicionales por separado para la misma recogida.',
+  'Check stock, condition and capacity. Approval reserves cases. You send the draft separately.':'Verifique existencias, condición y capacidad. La aprobación reserva las cajas. El envío se hace por separado.',
   'Planning time · Houston':'Hora del plan · Houston','Set to current time':'Usar la hora actual',
   'Follow Houston time automatically':'Seguir la hora de Houston automáticamente',
   'Not enough on hand at processing':'Existencias insuficientes al procesar el pedido',

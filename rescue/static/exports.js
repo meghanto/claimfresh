@@ -244,15 +244,5 @@
     box.showModal();
   };
 
-  function installSettingsButton() {
-    const preferences = document.getElementById('preferences');
-    if (!preferences || preferences.querySelector('[data-export-open]')) return;
-    const row = preferences.querySelector('.row:last-of-type') || preferences;
-    const button = make('button', {type: 'button', class: 'btn small', 'data-export-open': ''}, 'Update exports');
-    button.addEventListener('click', window.openExports);
-    row.append(button);
-  }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', installSettingsButton);
-  else installSettingsButton();
 }());

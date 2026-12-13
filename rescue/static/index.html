@@ -246,6 +246,7 @@ header [data-act=settings]{background:transparent;color:#fff;border:1px solid #a
   <h3>Files and handoff</h3>
   <div class="row" id="file-actions"><button class="btn small" data-tool="exports">Update exports</button>
   <a class="btn small" href="/offline.html" download="ClaimFresh-offline.html">Offline desk</a></div>
+  <details class="tool-downloads"><summary>Download reports and decisions</summary><div class="row" id="report-files"></div></details>
 </dialog>
 <dialog id="preferences" aria-label="Day settings">
   <div class="row"><h2>Day settings</h2><span class="grow"></span><button class="btn small" data-act="settings-close">Close</button></div>
@@ -259,7 +260,7 @@ header [data-act=settings]{background:transparent;color:#fff;border:1px solid #a
   <label class="sub" style="display:flex;align-items:center;gap:6px;margin:0" title="Keep the time on the real clock, so the plan keeps up as truck runs leave">
     <input type="checkbox" id="clock" data-check="follow_clock"> Follow Houston time automatically</label>
   <span class="chip" id="claude"></span>
-  <label class="small">Staff initials for shared decisions <input id="staff-initials" maxlength="6" autocomplete="off" placeholder="Optional"></label>
+  <label class="small">Staff initials <input id="staff-initials" maxlength="6" autocomplete="off" placeholder="Optional"></label>
 
   <div class="row"><button class="btn small" data-act="limit">Partner limits</button><button class="btn small" data-act="reset">Reset day</button></div>
   <p class="small dim">Staff send offers and verify orders in Primarius. ClaimFresh does neither automatically.</p>
@@ -462,11 +463,11 @@ function orderContext(o, count, accepted) {
   if (!order?.order_no) return '';
   const picked=order.status==='Picked';
   const instruction=kind==='delivery'?'Confirm the stop and available truck space with dispatch before offering.':
-    picked?'The base order is picked. Stage the extra cases separately for the same pickup.':
+    picked?'Stage the extra cases separately for the same pickup.':
     'Check the released order in Primarius, then stage the accepted cases with it.';
   return `<div class="order-context"><b>Order ${esc(order.order_no)} · ${esc(order.status||'Scheduled')}</b>
     <div>${order.ordered!=null?n(order.ordered)+' originally ordered · ':''}<b>+${n(count)} ${accepted?'accepted':'proposed'} cases</b></div>
-    <div class="small">${instruction} ClaimFresh leaves the Primarius order unchanged.</div>
+    <div class="small">${instruction}</div>
     ${order.note?`<strong class="small">Delivery sheet · ${esc(order.note)}</strong>`:''}
     ${window.orderDifferences?window.orderDifferences(order.order_no):''}</div>`;
 }
@@ -833,19 +834,19 @@ function workList(){
 function desk(){
   const jobs=workList();
   const selectedJob=jobs.find(j=>j.key===selected)||jobs[0];
-  const finished=S.offers.filter(o=>o.status==='confirmed');
-  const cases=S.sheet.reduce((s,l)=>s+l.cases,0);
   const top=$('#worktop');
-  const urgent=jobs.filter(j=>j.rank<3).length;
-  top.innerHTML=`<div><h2>${urgent?'Next action':'Today’s placements'}</h2><span>${urgent?urgent+' time-sensitive checks or replies':S.proposed.length+' offers ready for review · '+finished.length+' confirmed'}</span></div>
-  <div class="receipt" role="status">${receipt?`<b>✓ ${esc(receipt)}</b>`:''}<button class="btn small quiet" data-open-holds>Loading checks · ${S.holds.filter(h=>isDueHold(h)&&h.status!=='resolved').length} priority</button></div>
-  <button class="btn small" data-tab="sheet">Warehouse sheet · ${cases} cases</button>`;
+  const priority=S.holds.filter(h=>isDueHold(h)&&h.status!=='resolved').length;
+  const due=jobs.filter(j=>j.rank===1||j.rank===2).length;
+  const blocking=jobs.filter(j=>j.h).length;
+  top.innerHTML=`<div><h2>Today’s queue</h2><span>${blocking?`${blocking} ${blocking===1?'blocked order':'blocked orders'} · `:''}${S.proposed.length} ${S.proposed.length===1?'offer to review':'offers to review'}${due?` · ${due} due soon or overdue`:''}</span></div>
+  <div class="receipt" role="status">${receipt?`<b>✓ ${esc(receipt)}</b>`:''}</div>
+  <button class="btn small quiet" data-open-holds>Loading checks · ${priority}</button>`;
   const list=$('#worklist');
   scrollQueue=list.scrollTop;
   list.innerHTML=jobs.map(({o,h,key,due,rank},i)=>{
     const label=['Resolve loading check','Reply overdue','Reply due soon','Check acceptance','Send reviewed draft','','Review offer','Awaiting reply'][rank];
     if(h) return `${!i||jobs[i-1].rank!==rank?`<h3>${label} · ${jobs.filter(j=>j.rank===rank).length}</h3>`:''}
-      <button class="job" aria-pressed="${key===selectedJob.key}" data-act="pick-job" data-id="${esc(key)}"><span><b>${esc(h.order_no||h.pallet_id||'Loading check')}</b> · ${esc(h.partner_id||h.location||'warehouse')}</span><strong>${n(h.cases||0)} cases</strong><small>${esc(h.detail||'Review before loading')}</small><small>${esc(h.status||'Open')}</small></button>`;
+      <button class="job" aria-pressed="${key===selectedJob.key}" data-act="pick-job" data-id="${esc(key)}"><span><b>${esc(h.order_no||h.pallet_id||'Loading check')}</b> · ${esc(h.partner_id||h.location||'warehouse')}</span><strong>${n(h.cases||0)} cases</strong><small>Check before loading</small><small>${esc(h.status||'Open')}</small></button>`;
     const how={extra:'Extra pickup',pickup:'Pickup add-on',delivery:'Delivery',truck:'Market drop',nextday:'Later pickup'}[o.trip_kind||o.trip?.kind];
     const qty=o.lines.reduce((s,l)=>s+(o.status==='accepted'?l.accepted:l.cases),0);
     return `${!i||jobs[i-1].rank!==rank?`<h3>${label} · ${jobs.filter(j=>j.rank===rank).length}</h3>`:''}
@@ -863,7 +864,7 @@ function desk(){
   if(h){
     selected=key;flow=null;
     $('#flow-info').innerHTML=`<span class="chip crit">Loading check</span><h2>${esc(h.order_no||h.pallet_id)}</h2><p>${esc(h.detail||'Review this record before loading.')}</p><p class="small">${esc(h.action||'Check the source record and record the staff outcome.')}</p><button class="btn primary" data-hold="${esc(h.id)}">Resolve loading check</button>`;
-    $('#flow-side').innerHTML=`<h3>${esc(h.partner_id)} · ${h.cases} cases</h3><blockquote>${esc(h.comment)}</blockquote>${h.lines.map(l=>`<p>${esc(l)}</p>`).join('')}${orderDifferences(h.order_no)}`;return;
+    $('#flow-side').innerHTML=`<h3>${esc(h.partner_id)} · ${h.cases} cases</h3>${h.comment?`<blockquote>${esc(h.comment)}</blockquote>`:''}<ul>${h.lines.map(l=>`<li data-verbatim>${esc(l)}</li>`).join('')}</ul>${orderDifferences(h.order_no)}`;return;
   }
   if(selected!==key||!flow){
     selected=key;flow={partner:o.partner_id,offerId:o.id,preview:true,version:S.version};
@@ -960,26 +961,27 @@ function drawFlow() {
     const others=(p?.going||[]).filter(g=>g.state==='proposed').map(g=>esc(g.partner_id));
     return `<p><b>${n(l.cases-l.accepted)} returned to planning</b> · ${esc(l.item)}<br>${others.length?'Current proposals for this pallet include '+others.slice(0,3).join(', '):'Check the updated plan for availability.'}${p?.unplaced?' '+n(p.unplaced.cases)+' cases still need a home.':''}</p>`;
   }).join('');
+  const tripText=o.trip?.text||o.trip_text||'';
   const label = proposed ? 'Review match' : draft ? 'Send reviewed draft' : sent ? (o.overdue?'Reply overdue':'Partner reply') : accepted ? 'Warehouse check' : 'Updated plan';
   info.innerHTML = `<span class="chip ${accepted?'good':'blue'}">${label}</span>
     <h2>${title}</h2><p>${esc(o.type)} · ${esc(o.town)}</p>
-    <p class="small">Plan time <b>${esc(S.plan_time)}</b>${draft?' · Cases reserved':` · Reply by <b>${esc(o.respond_by||o.answer_by)}</b>`}</p>
-    <p>${esc(o.trip?.text||o.trip_text)}</p>
+    ${proposed||sent?`<p class="small">Reply by <b>${esc(o.respond_by||o.answer_by)}</b></p>`:''}
+    <p>${esc(tripText.replace(/ \(order already picked, so this is an add-on\)$/, ''))}</p>
     ${orderContext(o,accepted?took:total,accepted)}
     ${holdAlert(o)}
     <div style="overflow:auto">${lineTable(o.lines,accepted||o.status==='confirmed')}</div>
-    ${proposed ? `<button class="btn quiet small" data-product="${esc(o.partner_id)}">Pallet details</button>
-    <button class="btn quiet small" data-draft-partner="${esc(o.partner_id)}">Review draft</button>` : decisionControls(o)}
-    ${proposed ? `<div class="row">${action('edit','Adjust cases')}${o.locked ? '<span class="chip good">Locked</span>'+action('unlock','Unlock and replan'):''}</div>
+    ${proposed ? `<div class="row">${action('edit','Adjust cases')}<button class="btn quiet small" data-product="${esc(o.partner_id)}">Pallet details</button>
+    <button class="btn quiet small" data-draft-partner="${esc(o.partner_id)}">Review draft</button></div>` : decisionControls(o)}
+    ${proposed ? `${o.locked ? '<span class="chip good">Locked</span>'+action('unlock','Unlock and replan'):''}
     ${flow.feedback ? `<p class="small" role="status">${esc(flow.feedback)}</p>` : ''}` : ''}
-    ${proposed && !o.order_hold ? '<p class="small">Check available cases, product condition and partner capacity. Approval creates a reviewable draft. Staff send it separately.</p>'+action('approve',o.trip.order?.order_no?'Approve draft add-on':'Approve draft offer',true) : ''}
+    ${proposed && !o.order_hold ? '<p class="small">Check stock, condition and capacity. Approval reserves cases. You send the draft separately.</p>'+action('approve',o.trip.order?.order_no?'Approve draft add-on':'Approve draft offer',true) : ''}
     ${draft ? sendDraft(o,action) : ''}
     ${sent ? sentOfferActions(o,action) : ''}
     ${o.reply_note?`<p>Partner note · <span data-verbatim>${esc(o.reply_note)}</span></p>`:''}
     ${accepted ? review+(o.order_hold?'':handoff(o, action)) : ''}
     ${!proposed&&!sent&&!accepted&&!draft ? action('plan','See updated plan',true):''}`;
   if (proposed) {
-    side.innerHTML=`<h3>Why this partner?</h3><button class="btn small" data-act="limit" data-id="${esc(o.partner_id)}">${o.partner_id in (S.settings.surplus_limits||{})?'Staff limit':'Estimated limit'} · ${n(S.capacity?.[o.partner_id])} lb · Edit</button><ul>${o.why.map(w=>'<li>'+esc(w)+'</li>').join('')}</ul><h3>Check before offering</h3>${o.lines.map(l=>{
+    side.innerHTML=`<h3>Why this partner?</h3><button class="btn small" data-act="limit" data-id="${esc(o.partner_id)}">${o.partner_id in (S.settings.surplus_limits||{})?'Staff limit':'Estimated limit'} · ${n(S.capacity?.[o.partner_id])} lb · Edit</button><ul>${o.why.filter(w=>w!==tripText).map(w=>'<li>'+esc(w)+'</li>').join('')}</ul><h3>Check before offering</h3>${o.lines.map(l=>{
       const p=S.pallets.find(x=>x.id===l.pallet_id);
       return `<p><b>${esc(l.item)}</b><br>${esc(p?.guideline?.text||'Verify the label and storage.')}</p>`;
     }).join('')}`;
@@ -1080,7 +1082,11 @@ document.addEventListener('click', async e => {
   if (busy && (act?.startsWith('flow-')||act==='pick-job')) return;
   busy = true;
   try {
-    if(act==='pick-job'){if(selected!==id){selected=id;flow=null;desk()}return}
+    if(act==='pick-job'){
+      if(selected!==id){selected=id;flow=null;desk()}
+      if(matchMedia('(max-width:700px)').matches) $('#flow-info').scrollIntoView({block:'start'});
+      return;
+    }
     if (act==='settings') return $('#preferences').showModal();
     if (act==='time-now' || act==='time-step') {
       const [hour,minute]=S.settings.plan_time.split(':').map(Number);

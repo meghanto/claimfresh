@@ -13,7 +13,7 @@
     const change = S?.order_changes?.[orderNo];
     if (!change) return '';
     const notification = change.notification.join(', ');
-    return `<details class="order-changes"><summary>${escape(change.summary)} · review before adding food</summary>
+    return `<details class="order-changes"><summary>Order differences · ${escape(change.summary)}</summary>
       <p class="small">Partner notification in export · ${escape(notification)}. This is not a delivery confirmation.</p>
       <table><thead><tr><th>Line</th><th>Ordered</th><th>Released</th><th>Picked</th></tr></thead><tbody>${change.lines.map(line => `<tr>
         <td><b>${escape(label[line.kind])}</b> · ${escape(line.item)}${line.reason ? `<br><small>${escape(line.reason)}</small>` : ''}</td>

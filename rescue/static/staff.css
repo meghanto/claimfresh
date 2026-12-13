@@ -19,7 +19,49 @@
 #worktop{gap:10px;flex-wrap:wrap}
 #worktop .cf-queue-tools{order:3}
 #worktop .cf-queue-tools input{width:100%}
-#worktop .cf-queue-tools label{max-width:220px}
+#worktop .cf-queue-tools label{width:min(315px,29vw);max-width:100%}
+#worktop .receipt:empty{margin-left:auto}
+#worktop .receipt:not(:empty){text-align:left}
+.tool-downloads{margin-top:18px;border-top:1px solid var(--edge);padding-top:14px}
+.tool-downloads summary{cursor:pointer;font-weight:700;color:var(--blue)}
+.tool-downloads .row{margin-top:12px}
+.working #flow-side blockquote{margin:14px 0;padding:10px 14px;border-left:4px solid var(--blue);background:white}
+.working #flow-side li{margin-bottom:7px}
+#tabs .count:empty{display:none}
+@media(max-width:900px){
+ #tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+ #tabs button{flex:none;white-space:nowrap}
+ #worktop .cf-queue-tools label{width:100%}
+}
+@media(max-width:700px){
+ header{padding:8px 12px;gap:8px}
+ header .pic,header .sub,header .grow{display:none}
+ header h1{font-size:21px}
+ header #day{margin-left:auto}
+ header #open-tools{order:2}
+ header .ask-toggle{order:1}
+ header [data-act=settings]:not(#day){order:3}
+ header .cf-staff-language{order:4;margin-left:auto}
+ header:has(.ask-toggle) .ask-toggle{margin-left:0}
+ header #day+button{margin-left:0}
+ #tabs button{padding:5px 9px;min-height:42px}
+ #tabs button img{width:22px;height:22px}
+ #worktop{padding:8px 0;gap:6px}
+ #worktop h2{font-size:18px}
+ #worktop span{font-size:14px}
+ #worktop>div:first-child{flex:1;min-width:145px}
+ #worktop>div:first-child span{display:block;line-height:1.25}
+ #worktop .receipt:not(:empty){order:4;flex-basis:100%}
+ #worktop [data-open-holds]{margin-left:auto;min-height:40px;padding:4px 8px;font-size:14px}
+ #worktop .cf-queue-tools{flex-basis:100%}
+ #worklist{max-height:158px;border-bottom:1px solid var(--edge)}
+ #worklist h3{padding:7px 10px;font-size:14px}
+ #worklist .job{padding:9px 10px;font-size:15px}
+ #flow-info .cf-all-offers{float:right;min-height:36px}
+ .working #flow-info,.working #flow-side{padding:14px}
+ .working #flow-info h2{font-size:21px;clear:both}
+ .working #flow-info>.btn.primary{position:static;box-shadow:0 3px 0 #0c4029}
+}
 #worktop .cf-queue-tools [data-cf-clear]{display:none}
 #worktop .cf-queue-tools:focus-within [data-cf-clear]{display:block}
 @media(min-width:1101px){#worktop h2{font-size:20px}#worktop .btn.small{padding-inline:9px}}

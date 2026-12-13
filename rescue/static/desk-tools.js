@@ -134,22 +134,14 @@
     dlg.oninput=filter;filter();
   }
 
-  function addTodayButton() {
-    const top = document.getElementById('worktop');
-    if (!top || top.querySelector('[data-morning-summary]')) return;
-    const button = document.createElement('button');
-    button.type = 'button'; button.className = 'btn small quiet'; button.dataset.morningSummary = '';
-    button.textContent = 'Morning summary';
-    button.addEventListener('click', summary);
-    top.append(button);
-    const flow = document.getElementById('flow-info');
-    if (flow && !flow.querySelector('[data-all-offers]')) {
-      const all = document.createElement('button');
-      all.type='button'; all.className='btn small cf-all-offers'; all.dataset.allOffers='';
-      all.textContent='All offers';
-      all.addEventListener('click', () => document.getElementById('worklist')?.scrollIntoView({behavior:'smooth', block:'start'}));
-      flow.prepend(all);
-    }
+  function addQueueLink() {
+    const flow = document.querySelector('#workGrid #flow-info');
+    if (!flow || flow.querySelector('[data-all-offers]') || !document.querySelector('#worklist .job')) return;
+    const all = document.createElement('button');
+    all.type='button'; all.className='btn small cf-all-offers'; all.dataset.allOffers='';
+    all.textContent='View queue';
+    all.addEventListener('click', () => document.getElementById('worklist').scrollIntoView({block:'start'}));
+    flow.prepend(all);
   }
 
   function addOpsSearch() {
@@ -170,7 +162,7 @@
   }
 
   function mount() {
-    addTodayButton();
+    addQueueLink();
     addOpsSearch();
   }
   window.ClaimFreshDeskTools = {mount, summary, drilldown, backups};
