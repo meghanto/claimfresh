@@ -251,6 +251,8 @@ header [data-act=settings]{background:transparent;color:#fff;border:1px solid #a
 </dialog>
 <dialog id="preferences" aria-label="Day settings">
   <div class="row"><h2>Day settings</h2><span class="grow"></span><button class="btn small" data-act="settings-close">Close</button></div>
+  <div id="mode-description" class="small"></div>
+  <div id="planning-clock">
   <label class="sub" style="display:flex;align-items:center;gap:6px;margin:0">Planning time · Houston
     <input type="time" id="now" style="width:auto;padding:3px 6px"></label>
   <div class="row">
@@ -260,6 +262,7 @@ header [data-act=settings]{background:transparent;color:#fff;border:1px solid #a
   </div>
   <label class="sub" style="display:flex;align-items:center;gap:6px;margin:0" title="Keep the time on the real clock, so the plan keeps up as truck runs leave">
     <input type="checkbox" id="clock" data-check="follow_clock"> Follow Houston time automatically</label>
+  </div>
   <span class="chip" id="claude"></span>
   <label class="small">Staff initials <input id="staff-initials" maxlength="6" autocomplete="off" placeholder="Optional"></label>
 
@@ -273,6 +276,7 @@ header [data-act=settings]{background:transparent;color:#fff;border:1px solid #a
   <details class="weights noprint"><summary>Weight breakdown</summary><div class="meter" id="meter"></div></details>
   <nav id="tabs" aria-label="Main"><span id="main-tabs"></span><button id="open-tools" aria-haspopup="dialog" aria-controls="staff-tools"><span aria-hidden="true">•••</span> More</button></nav>
   <section id="assistant" class="noprint" aria-label="Decision assistant" aria-live="polite"></section>
+  <section id="shift-pause" hidden class="box"><h2>Live work paused</h2><p></p><button class="btn primary" data-tool="exports">Update exports</button></section>
   <section id="desk" hidden><div id="worktop"></div><div id="workGrid"><aside id="worklist"></aside></div></section>
   <main id="view"></main>
 </div>
@@ -330,7 +334,16 @@ function renderClaudeStatus() {
   chip.title = c.why || c.model;
 }
 function render() {
-  $('#day').innerHTML = `<span><small>${S.settings.follow_clock?'Following clock':'Simulation time'}</small>${esc(S.today)}</span><strong>${esc(S.plan_time)}</strong>`;
+  const paused=S.live&&!S.source.day_ok;
+  $('body').classList.toggle('live-shift',S.live);
+  $('body').classList.toggle('shift-paused',paused);
+  $('#shift-pause').hidden=!paused;
+  $('#shift-pause p').textContent='Houston date '+S.source.day+' · Export plan '+S.source.today+'. Load current exports. Existing handoffs stay on their original desk.';
+  $('#day').innerHTML = `<span><small>${S.live?'Live · Houston':S.settings.follow_clock?'Planning · Clock on':'Planning'}</small>${esc(S.today)}</span><strong>${esc(S.plan_time)}</strong>`;
+  $('#planning-clock').hidden=S.live;
+  $('#mode-description').innerHTML=`<b>${S.live?'Live · Houston time':'Planning · Practice only'}</b><p>${S.live?'Use Primarius to check current stock. Sent offers and warehouse records stay in history.':'Use any time to try a plan. Replies are simulated. Undo and redo cover all actions.'}</p>
+    <p>Plan date · ${esc(S.source.today)}<br>Primarius export · ${esc(S.source.as_of.replace('T',' '))}<br>Last import · ${esc(S.source.last_import||'Not recorded')}</p>`;
+  if(paused){$('#flow').close();$('#desk').hidden=true;$('#view').replaceChildren();return;}
   if (document.activeElement !== $('#now')) $('#now').value = S.settings.plan_time;
   $('#clock').checked = S.settings.follow_clock;
   renderClaudeStatus();
@@ -855,7 +868,7 @@ function renderQueue(){
   const list=$('#worklist');
   scrollQueue=list.scrollTop;
   list.innerHTML=jobs.map(({o,h,key,due,rank},i)=>{
-    const label=['Resolve loading check','Reply overdue','Reply due soon','Check acceptance','Send reviewed draft','','Review offer','Awaiting reply'][rank];
+    const label=['Resolve loading check','Reply overdue','Reply due soon','Check acceptance',S.live?'Check and send':'Practice sending','','Review offer','Awaiting reply'][rank];
     if(h) return `${!i||jobs[i-1].rank!==rank?`<h3>${label} · ${jobs.filter(j=>j.rank===rank).length}</h3>`:''}
       <button class="job" aria-pressed="${key===selectedJob.key}" data-act="pick-job" data-id="${esc(key)}"><span><b>${esc(h.order_no||h.pallet_id||'Loading check')}</b> · ${esc(h.partner_id||h.location||'warehouse')}</span><strong>${n(h.cases||0)} cases</strong><small>Check before loading</small><small>${esc(h.status||'Open')}</small></button>`;
     const how={extra:'Extra pickup',pickup:'Pickup add-on',delivery:'Delivery',truck:'Market drop',nextday:'Later pickup'}[o.trip_kind||o.trip?.kind];
@@ -863,7 +876,7 @@ function renderQueue(){
     return `${!i||jobs[i-1].rank!==rank?`<h3>${label} · ${jobs.filter(j=>j.rank===rank).length}</h3>`:''}
     <button class="job" aria-pressed="${key===selectedJob.key}" data-act="pick-job" data-id="${esc(key)}">
       <span><b>${esc(o.partner_id)}</b> · ${esc(o.town)}</span><strong>${qty} ${qty===1?'case':'cases'}</strong>
-      <small>${esc(how)}</small><small>${rank===3?'Accepted':rank===4?'Send draft':rank===1?'Overdue':rank===2?'Due soon':esc(o.respond_by||o.answer_by||o.proposed_deadline||'Review')}</small></button>`;
+      <small>${esc(how)}</small><small>${rank===3?'Accepted':rank===4?'Draft':rank===1?'Overdue':rank===2?'Due soon':esc(o.respond_by||o.answer_by||o.proposed_deadline||'Review')}</small></button>`;
   }).join('')||'<p class="pad">No open offers.</p>';
   list.scrollTop=scrollQueue;
   const el=list.querySelector('[aria-pressed=true]');
@@ -878,7 +891,7 @@ function renderQueue(){
     $('#flow-side').innerHTML=`<h3>${esc(h.partner_id)} · ${h.cases} cases</h3>${h.comment?`<blockquote>${esc(h.comment)}</blockquote>`:''}<ul>${h.lines.map(l=>`<li data-verbatim>${esc(l)}</li>`).join('')}</ul>${orderDifferences(h.order_no)}`;return;
   }
   if(selected!==key||!flow){
-    selected=key;flow={partner:o.partner_id,offerId:o.id,preview:true,version:S.version};
+    selected=key;flow={partner:o.partner_id,offerId:o.id,preview:!S.live,version:S.version};
     $('#flow-side').innerHTML='';$('#flow-info').scrollTop=0;$('#flow-side').scrollTop=0;
   }
   if(o.past_cutoff){
@@ -928,13 +941,21 @@ function handoff(o, action) {
 }
 function sendDraft(o, action) {
   if (!o.proposed_deadline) return '<p class="note warn">No reply window remains for this trip. Check the order or release the cases.</p>'+action('cancel','Discard draft');
+  if(S.live&&!o.inventory_verified) return `<div class="inventory-check">
+    <h3>Check stock in Primarius</h3>
+    <p class="small">Primarius export · ${esc(S.source.as_of.replace('T',' '))}. New commitments may be missing.</p>
+    <label class="check"><input type="checkbox" id="stock-ok">I checked these pallets in Primarius. The cases are available.</label>
+    <label>Initials <input id="stock-initials" maxlength="6" size="6" value="${esc($('#staff-initials').value)}"></label>
+    <div id="stock-error" role="alert"></div>
+    ${action('verify','Save stock check',true)} ${action('cancel','Discard draft')}</div>`;
   return `<div class="send-draft">
+    ${S.live?'<b>Stock checked · Valid for up to 15 minutes</b>':''}
 
     <div class="row"><label>Channel <select data-send-channel><option value="email">Email</option><option value="sms">Text message</option><option value="phone">Phone call</option><option value="other">Other</option></select></label>
     <span>Reply by <b>${esc(o.proposed_deadline)}</b></span></div>
     <textarea readonly class="msg" aria-label="Partner message">${esc(o.message)}</textarea>
 
-    ${action('send','I sent this offer',true)} ${action('cancel','Discard draft')}</div>`;
+    ${action('send',S.live?'I sent this offer':'Simulate sending',true)} ${action('cancel','Discard draft')}</div>`;
 }
 function sentOfferActions(o, action) {
   const sent=o.sent_at?`Sent ${esc(o.sent_at)} by ${esc(o.channel||'other')}`:'Contact not verified';
@@ -972,9 +993,10 @@ function placeNextAction() {
   if(!button) return;
   const hints={
     'flow-approve':'Check stock, condition and capacity. Reserving creates a draft only.',
-    'flow-send':'Send it yourself first. This button activates the reply link.',
+    'flow-verify':'A stock check unlocks this message for up to 15 minutes.',
+    'flow-send':S.live?'Send it yourself first. This button activates the reply link.':'Practice only. No message will be sent.',
     'flow-transport':'Check both boxes first. You’ll verify Primarius next.',
-    'flow-confirm':'Confirm only after checking Primarius. Adds the cases to Warehouse.',
+    'flow-confirm':S.live?'Confirm only after checking Primarius. Adds the cases to Warehouse.':'Practice only. Adds accepted cases to the planning sheet.',
     'flow-expire':'Closes the link and releases the reserved cases.',
     'flow-lock':'Keeps these quantities and updates other proposals.',
     'flow-plan':'Returns to the updated plan.'
@@ -1015,17 +1037,18 @@ function renderOffer() {
     return `<p><b>${n(l.cases-l.accepted)} returned to planning</b> · ${esc(l.item)}<br>${others.length?'Current proposals for this pallet include '+others.slice(0,3).join(', '):'Check the updated plan for availability.'}${p?.unplaced?' '+n(p.unplaced.cases)+' cases still need a home.':''}</p>`;
   }).join('');
   const tripText=o.trip?.text||o.trip_text||'';
-  const label = proposed ? 'Review match' : draft ? 'Draft · Not sent' : sent ? (o.overdue?'Reply overdue':'Partner reply') : accepted ? 'Warehouse check' : 'Updated plan';
+  const label = proposed ? '1 · Review' : draft ? (S.live?'2 · Check and send':'2 · Practice sending') : sent ? (o.overdue?'3 · Reply overdue':'3 · Await reply') : accepted ? '4 · Confirm for warehouse' : 'Updated plan';
   info.innerHTML = `<span class="chip ${accepted?'good':'blue'}">${label}</span>
     <h2>${title}</h2><p>${esc(o.type)} · ${esc(o.town)}</p>
     ${proposed||sent?`<p class="small">Reply by <b>${esc(o.respond_by||o.answer_by)}</b></p>`:''}
     <p>${esc(tripText.replace(/ \(order already picked, so this is an add-on\)$/, ''))}</p>
-    ${draft ? sendDraft(o,action) : ''}
-    ${orderContext(o,accepted?took:total,accepted)}
+    ${draft && (!S.live||o.inventory_verified) ? sendDraft(o,action) : ''}
+    ${draft ? '' : orderContext(o,accepted?took:total,accepted)}
     ${holdAlert(o)}
     <div style="overflow:auto">${lineTable(o.lines,accepted||o.status==='confirmed')}</div>
+    ${draft && S.live && !o.inventory_verified ? sendDraft(o,action) : ''}
     ${proposed ? `<div class="row">${action('edit','Adjust cases')}<button class="btn quiet small" data-product="${esc(o.partner_id)}">Pallet details</button>
-    <button class="btn quiet small" data-draft-partner="${esc(o.partner_id)}">Review draft</button></div>` : decisionControls(o)}
+    <button ${S.live?'hidden':''} class="btn quiet small" data-draft-partner="${esc(o.partner_id)}">Review draft</button></div>` : decisionControls(o)}
     ${proposed ? `${o.locked ? '<span class="chip good">Locked</span>'+action('unlock','Unlock and replan'):''}
     ${flow.feedback ? `<p class="small" role="status">${esc(flow.feedback)}</p>` : ''}` : ''}
     ${proposed && !o.order_hold ? action('approve',total===1?'Reserve 1 case':'Reserve '+n(total)+' cases',true) : ''}
@@ -1040,13 +1063,27 @@ function renderOffer() {
       return `<p><b>${esc(l.item)}</b><br>${esc(p?.guideline?.text||'Verify the label and storage.')}</p>`;
     }).join('')}`;
   } else if (flow.preview && (sent||accepted)) {
-    if (!side.querySelector('iframe')) side.innerHTML=`<h3>Partner view · live reply</h3><iframe title="Partner reply" src="/partner?t=${encodeURIComponent(o.token)}"></iframe>`;
-  } else side.innerHTML = draft ? '<h3>Before sending</h3>Review the message. Open an email or text draft, add the recipient and send it, or call the partner. Then select “I sent this offer” to open the reply link.' : accepted ? '<h3>Before loading</h3>Verify the accepted quantities against Primarius. Confirm only after the check.' :
+    if (!side.querySelector('iframe')) side.innerHTML=`<h3>${S.live?'Partner reply':'Practice partner reply'}</h3><iframe title="Partner reply" src="/partner?t=${encodeURIComponent(o.token)}"></iframe>`;
+  } else if(draft&&!S.live) side.innerHTML='<h3>Practice only</h3><p>Simulate sending, then try a reply here. No partner is contacted.</p>';
+  else if(draft&&!o.inventory_verified) side.innerHTML='<h3>What if the counts differ?</h3><p>Discard this draft. Update exports or adjust the proposed cases before reserving again.</p>';
+  else side.innerHTML = draft ? '<h3>Before sending</h3>Review the message. Open an email or text draft, add the recipient and send it, or call the partner. Then select “I sent this offer” to open the reply link.' : accepted ? '<h3>Before loading</h3>Verify the accepted quantities against Primarius. Confirm only after the check.' :
     sent ? '<h3>Waiting for the partner</h3>Replies appear here automatically. If the deadline passes, release the hold or extend it after notifying the partner.' : '<h3>Plan recalculated</h3>Review the remaining proposals before sending another offer.';
 }
 async function flowAction(key) {
   const dialog=$('#flow');
   if (key==='close') return dialog.close();
+  if (key==='verify') {
+    const offer=S.offers.find(o=>o.id===flow.offerId);
+    const result=await api('/api/verify-inventory',{offer_id:offer.id,version:S.version,source_key:S.source.source_key,
+      checked:$('#stock-ok').checked,initials:$('#stock-initials').value});
+    if(result.error){
+      if(result.error.includes('plan changed')||result.error.includes('source changed')) await refresh(true);
+      if($('#stock-error')) $('#stock-error').textContent=result.error;
+      else alert(result.error);
+      return;
+    }
+    await refresh(true);return;
+  }
   if (key==='preview') {flow.preview=true;return drawFlow()}
   if (key==='edit'||key==='back') {
     flow.edit=key==='edit';flow.version=S.version;flow.feedback='';return drawFlow();
@@ -1101,7 +1138,7 @@ async function flowAction(key) {
     return;
   }
   if (key==='expire'||key==='cancel') {
-    const text=key==='expire'?'Release these held cases for another partner?':'Withdraw this offer and release its held cases?';
+    const text=S.live && key==='cancel' && S.offers.find(o=>o.id===flow.offerId)?.status!=='draft'?'Confirm you contacted the partner and warehouse before releasing these cases. ClaimFresh cannot retract a message or recall food.':key==='expire'?'Release these held cases for another partner?':'Withdraw this offer and release its held cases?';
     if (!confirm(text)) return;
     const result=await cfDecision(S.offers.find(x=>x.id===flow.offerId),key);
     if (result?.error) alert(result.error);
@@ -1200,7 +1237,11 @@ document.addEventListener('click', async e => {
       if(!confirm('Reserve cases for all proposed offers? This creates drafts without contacting partners.')) return;
       for (const o of S.proposed) await api('/api/offers', {partner_id: o.partner_id});
     }
-    else if (['confirm', 'expire', 'cancel'].includes(act)) await api(`/api/offers/${id}/${act}`, {});
+    else if (['confirm', 'expire', 'cancel'].includes(act)) {
+      if(S.live && act==='cancel' && S.offers.find(o=>o.id===id)?.status!=='draft' &&
+          !confirm('Have you contacted the partner and warehouse? Withdrawing releases cases and cannot retract a message or recall food.')) return;
+      await api(`/api/offers/${id}/${act}`, {});
+    }
     else if (act === 'replytoggle') { replyOpen[id] = !replyOpen[id]; return render(); }
     else if (act === 'reply') {
       const text = document.querySelector(`[data-reply="${id}"]`).value;

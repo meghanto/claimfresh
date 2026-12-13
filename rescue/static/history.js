@@ -9,7 +9,7 @@
   document.body.append(bar);
   const label = bar.firstChild;
   const spanish = () => document.documentElement.lang === 'es';
-  const names = {'clock change':'hora del plan','export change':'cambio de archivos','decision import':'importación',
+  const names = {'correction':'corrección','clock change':'hora del plan','export change':'cambio de archivos','decision import':'importación',
     'warehouse record':'registro de almacén','reset':'reinicio','partner reply':'respuesta del socio',
     'release':'liberación','send record':'registro de envío','deadline extension':'prórroga',
     'withdrawal':'retiro','approval removal':'retiro de aprobación','reply removal':'eliminación de respuesta',
@@ -41,12 +41,6 @@
   }).observe(settings,{attributes:true,attributeFilter:['open']});
   async function move(direction) {
     if (saving || !info[direction] || document.querySelector('dialog:modal:not(#preferences)')) return;
-    if (info[direction] === 'pull approval' && !confirm(spanish()
-      ? '¿Ya consultó al almacén? Reemplace las hojas impresas después del cambio.'
-      : 'Checked with the warehouse? Replace printed pull sheets after this change.')) return;
-    if (['send record','partner reply','warehouse record','withdrawal','release','deadline extension','reset','decision import'].includes(info[direction])
-        && !confirm(spanish()?'Esto cambia el plan y puede cambiar el enlace del socio. Confirme los cambios con el socio y el almacén.':
-        'Change the planning record? This can change the partner link. Check any messages already sent or food already moved.')) return;
     saving = true;
     paint();
     try {
@@ -77,9 +71,12 @@
     sync(next) {
       if (!next || next.version === info.version) return;
       const changed = info.version != null;
-      const announce = changed && next.undo && !saving && next.undo !== info.undo;
+      const announce = changed && (next.boundary || next.undo) && !saving &&
+        (next.boundary !== info.boundary || next.undo !== info.undo);
       info = next;
-      paint(announce ? (spanish()?names[info.undo]:info.undo) : '');
+      const boundary = info.boundary && (spanish()?names[info.boundary]:info.boundary);
+      paint(announce ? (boundary ? (spanish()?'Registro de operación · ':'Operational handoff · ')+boundary :
+        (spanish()?names[info.undo]:info.undo)) : '');
     }
   };
 })();

@@ -85,7 +85,7 @@
       choices,
       files: await Promise.all(chosen.map(minimalCSV)),
       version: S && S.version,
-      day: dialog.querySelector('[data-export-day]').value || ''
+      [S.live?'exported_at':'day']: dialog.querySelector('[data-export-day]').value || ''
     };
   }
 
@@ -218,8 +218,8 @@
       filesLabel(); resetPreview(); message('', '');
     });
     const files = make('p', {'data-export-files': '', class: 'small dim'});
-    const dayLabel = make('label', {class: 'small'}, 'Planning date from these exports, if known');
-    const day = make('input', {type: 'date', 'data-export-day': ''});
+    const dayLabel = make('label', {class: 'small'}, S.live?'Inventory export generated in Primarius (Houston time)':'Planning date from these exports, if known');
+    const day = make('input', {type: S.live?'datetime-local':'date', 'data-export-day': ''});
     day.addEventListener('change', resetPreview);
     day.style.marginLeft = '8px'; dayLabel.append(day);
     const note = make('p', {'data-export-message': '', class: 'note', hidden: ''});
@@ -231,7 +231,8 @@
     apply.addEventListener('click', applyExports);
     const restore = make('button', {type: 'button', class: 'btn small', 'data-export-restore': ''}, 'Review original sample');
     restore.addEventListener('click', restoreSample);
-    actions.append(check, apply, restore);
+    actions.append(check, apply);
+    if(!S.live) actions.append(restore);
     dialog.append(top, explanation, input, files, dayLabel, note, results, actions);
     document.body.append(dialog);
     filesLabel();

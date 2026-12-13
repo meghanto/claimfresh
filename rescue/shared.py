@@ -29,10 +29,25 @@ def decide(app, data):
         actor = (o or {}).get("updated_by", "another session")
         return {"error": f"Offer changed by {actor}. Review the latest record before saving again."}
     action = data.get("action")
+    if app.state.get("live"):
+        if action in ("undo", "clear"):
+            return {"error": "Live history is preserved. Record a correction after checking with the partner and warehouse."}
+        if action == "send":
+            import freshness
+            if not freshness.valid(app, o):
+                return {"error": "Check the reserved pallets in Primarius again before recording contact."}
     who = initials.upper() or "staff"
     o["updated_by"] = who
     trial.state["receipts"] = trial.state.get("receipts", [])[-255:] + [nonce]
-    if action in ("send", "extend"):
+    if action == "correction" and app.state.get("live") and o.get("sent_at"):
+        note = data.get("note")
+        if not initials or not isinstance(note, str) or not 1 <= len(note.strip()) <= 400:
+            return {"error": "Enter initials and a short correction."}
+        o.setdefault("corrections", []).append({"at": trial.local_time(), "by": who, "note": note.strip()})
+        trial.log(f"{who} · {o['id']} · Correction · {note.strip()}", o["partner_id"])
+        trial.save()
+        ok = True
+    elif action in ("send", "extend"):
         deadline = data.get("deadline")
         if not deadline or trial.proposed_deadline(o) != deadline:
             return {"error": "The reply window changed. Check the trip and updated deadline."}

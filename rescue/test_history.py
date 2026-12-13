@@ -80,3 +80,40 @@ class EditHistoryTest(unittest.TestCase):
         self.assertEqual(self.app.state["offers"][0]["status"], "draft")
         self.move("redo")
         self.assertEqual(self.app.state["offers"][0]["status"], "sent")
+
+    def test_planning_undo_remains_unrestricted(self):
+        offer = self.draft()
+        before = snapshot(self.app)
+        self.assertTrue(self.app.mark_sent(offer, "sms", self.app.proposed_deadline(offer)))
+        self.history.record(before, "send record", self.app)
+        self.assertEqual(self.move("undo")["redo"], "send record")
+
+    def test_live_handoff_starts_a_new_correction_history(self):
+        import freshness
+        self.app.local_day = lambda: self.app.world["today"].isoformat()
+        self.app.local_time = lambda: "07:00"
+        self.app.state["live"] = True
+        offer = self.draft()
+        self.assertTrue(freshness.verify(self.app, {"version": self.app.state["version"], "checked": True,
+            "source_key": freshness.summary(self.app)["source_key"], "initials": "AB", "offer_id": offer["id"]})["ok"])
+        before = snapshot(self.app)
+        self.assertTrue(self.app.mark_sent(offer, "sms", self.app.proposed_deadline(offer)))
+        self.history.record(before, "send record", self.app)
+        state = self.history.sync(self.app)
+        self.assertFalse(state["undo"])
+        self.assertEqual(state["boundary"], "send record")
+        self.assertIn("live handoff", self.move("undo")["error"])
+        # A new local draft becomes an independently reversible correction.
+        before = snapshot(self.app)
+        self.app.approve("P-060", "http://localhost")
+        self.history.record(before, "draft", self.app)
+        self.assertEqual(self.move("undo")["redo"], "draft")
+
+    def test_live_boundary_categories(self):
+        self.app.state["live"] = True
+        for label in ("partner reply", "warehouse record", "decision import", "export change",
+                      "reset", "release", "transport checks", "pull approval"):
+            self.history.undo.append(("draft", snapshot(self.app)))
+            self.history.record(snapshot(self.app), label, self.app)
+            self.assertFalse(self.history.undo, label)
+            self.assertEqual(self.history.boundary, label)

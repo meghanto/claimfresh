@@ -2,9 +2,19 @@
 import copy
 
 
-DECISIONS = {"transport": "transport checks", "reply": "phone reply", "confirm": "pull approval",
+DECISIONS = {"correction": "correction", "transport": "transport checks", "reply": "phone reply", "confirm": "pull approval",
              "cancel": "withdrawal", "expire": "release", "clear": "reply removal",
              "undo": "approval removal", "send": "send record", "extend": "deadline extension"}
+
+# In a live shift these records have consequences outside the desk.  A local
+# draft is deliberately absent: it can still be corrected before contact.
+LIVE_BOUNDARIES = frozenset((
+    "transport checks", "phone reply", "pull approval", "withdrawal", "release",
+    "reply removal", "approval removal", "send record", "deadline extension",
+    "partner reply", "warehouse record", "reset", "decision import", "export change",
+    "truck arrival", "placement", "new order", "arrival", "order removal", "correction",
+    "arrival removal", "order review",
+))
 
 
 def action(parts, data, app):
@@ -39,6 +49,7 @@ class History:
     def __init__(self):
         self.version = None
         self.undo, self.redo = [], []
+        self.boundary = ""
 
     def sync(self, app):
         version = app.state["version"]
@@ -50,20 +61,29 @@ class History:
                 self.redo.clear()
             self.version = version
         return {"version": version, "undo": self.undo[-1][0] if self.undo else "",
-                "redo": self.redo[-1][0] if self.redo else ""}
+                "redo": self.redo[-1][0] if self.redo else "", "boundary": self.boundary}
 
     def record(self, before, label, app):
         self.version = app.state["version"]
+        if app.state.get("live") and label in LIVE_BOUNDARIES:
+            self.undo.clear()
+            self.redo.clear()
+            self.boundary = label
+            return
         self.undo.append((label, before))
         del self.undo[:-60]
         self.redo.clear()
+        self.boundary = ""
 
     def move(self, data, app):
         self.sync(app)
         direction = data.get("direction")
         source, dest = (self.undo, self.redo) if direction == "undo" else (self.redo, self.undo)
         if (direction not in ("undo", "redo") or not source or data.get("version") != self.version):
-            return {"error": "The plan changed. Review the latest record before editing."}
+            message = ("A live handoff was recorded. Start a new correction from the current plan."
+                       if app.state.get("live") and self.boundary else
+                       "The plan changed. Review the latest record before editing.")
+            return {"error": message, "boundary": self.boundary}
         label, (previous, folder, day, stamps) = source[-1]
         current = app.state
         trial = copy.copy(app)

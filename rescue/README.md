@@ -26,7 +26,7 @@ After the morning export, the coordinator reviews urgent pallets in Today. Where
 7. **Warehouse sheet.** Print confirmed quantities in rack order, then record staged, collected or delivered, or an explained warehouse exception. Recorded pulls are excluded from later printouts. These local notes never alter Primarius, inventory or accepted quantities. A separate loading checklist and partner call list are also available.
 8. **What we have learned.** A running record of how each partner answered. The partner list says "nobody knows" for many partners' same-day capacity; each answer fills that in.
 
-Nothing is sent and nothing is written to Primarius. Staff review each offer, send each message themselves, and check Primarius before food leaves.
+Nothing is sent and nothing is written to Primarius. In live mode, staff check the exact draft quantities and pallets in Primarius and initial that check before contacting a partner. The check is provisional for 15 minutes; changing the draft invalidates it. Staff send each message themselves and check Primarius again before confirming the placement.
 
 Reply windows are bounded by the scheduled handoff. When a window closes, the partner page no longer accepts a reply. Staff can release the hold or extend it after notifying the partner, only if the plan still permits it. [The adaptive reply window spec](adaptive-offers.md) gives the underlying timing policy.
 
@@ -38,23 +38,25 @@ Use Python 3.10 or newer with the system time zone database. The main app uses t
 2. Run `python3 rescue/app.py`
 3. Open <http://localhost:8765> in a browser.
 
+This starts **Planning**, a simulation with simulated partner responses. To start a separate live desk, run `python3 rescue/app.py --live --port 8766` and open <http://localhost:8766>. Live uses `rescue/live-state.json` by default and cannot reuse a planning state file. It follows the Houston clock; `--today` and manual day reset are unavailable. Use synthetic records while evaluating either mode.
+
 ### Run the morning
 
 1. Open **Loading checks** from **Today**. Start with committed cases. Check the actual label and condition and verify substitutions in Primarius. Initial the printed sheet. A staff date correction can shorten a cutoff. A frozen pallet without a recorded label date requires a corrected export before it can be offered.
 2. In **Inventory**, expand a product to see pallet details. The supplied export has no split flag. Select **Require whole pallet** only when staff confirm that handling restriction. A pallet with committed cases or insufficient partner capacity stays unplaced. Review existing holds before changing the rule.
-3. In **Today**, search by partner, food, pallet or rack. Review the trip, storage and proposed quantities. Expand **Order differences** when the add-on is linked to an order. Select **Reserve _N_ cases** to prepare the draft. Choose the contact channel, send the reviewed draft outside ClaimFresh, then select **I sent this offer** to start the shown reply window. The reply link runs on this computer only.
+3. In **Today**, search by partner, food, pallet or rack. Review the trip, storage and proposed quantities. Expand **Order differences** when the add-on is linked to an order. Select **Reserve _N_ cases** to prepare the draft. In live mode, check the exact quantities and pallets in Primarius and initial the check before contact. It lasts 15 minutes and a draft change invalidates it. Choose the contact channel, send the reviewed draft outside ClaimFresh, then select **I sent this offer** to start the shown reply window. The reply link runs on this computer only.
 4. Open the partner page, select quantities and reply. For a whole pallet the partner can take all or none. After a partial acceptance, check where the balance went. Check pickup and receiving space, select **Save checks**, verify Primarius, then select **Confirm pickup** or **Confirm delivery**. A late reply is rejected. Staff can release the hold or, after notifying the partner, extend a feasible deadline.
 5. Open **Warehouse** for the rack-order pull sheet. In **More**, **Call list** separates overdue replies, pending replies and drafts. Record any phone decisions in the app. After a pull, save a staged, completed or exception outcome. Completed or otherwise recorded rows stay off a reprint to prevent duplicate pulling.
 
 ### Refresh the exports
 
-Use synthetic records only. In **More → Update exports**, choose inventory, partners, distribution calendar, orders and delivery sheets. Include order lines to flag possible warehouse additions, store pickups for the arrival forecast, or both. The browser identifies files by header and strips unused columns before upload. Supply the inventory date if the latest receipt does not match the planning day. Check counts and conflicts before applying. **Review original sample** previews a return to the startup files with the same safeguards.
+Use synthetic records only. In **More → Update exports**, choose inventory, partners, distribution calendar, orders and delivery sheets. Include order lines to flag possible warehouse additions, store pickups for the arrival forecast, or both. The browser identifies files by header and strips unused columns before upload. Supply the inventory date if the latest receipt does not match the planning day. Check counts and conflicts before applying. **Review original sample** previews a return to the startup files with the same safeguards. In Live, enter the Houston date and time on the Primarius inventory export. This staff-entered value is separate from the time the files were loaded. An older day or a future time blocks the import.
 
-Previewing leaves the active plan alone. Applying saves a new local CSV folder next to the state file and remembers it on restart. The original exports remain intact. Keep the state file and its active folder together. **Reset day** clears local decisions and keeps the selected exports.
+Previewing leaves the active plan alone. Applying saves a new local CSV folder next to the state file and remembers it on restart. The original exports remain intact. Keep the state file and its active folder together. The latest import time is when ClaimFresh imported the files, not the source data's timestamp. In planning, **Reset day** clears local decisions and keeps the selected exports. Live has no manual reset; if the exports are for the wrong day, actions are blocked until current exports are applied or a separate dated live state is started with current exports using `--data`.
 
 For each local arrival or order, verify the record in Primarius. If it is absent, choose **Keep local entry**. If the same shipment or order has appeared, select its new export ID. Arrival candidates share category, storage and case count. Order candidates share partner, date and pickup or delivery type. These similarities alone cannot establish a match. Check the exports again, then apply. Each export record can replace only one local entry.
 
-If an entry was split across records, has a conflicting reservation or has no suitable match, close the preview and reconcile it with staff. Keep existing placements intact. For a new day, start with a separate state file, for example `python3 rescue/app.py --state /tmp/claimfresh-next-day.json --port 8784`. Keep the old state until outstanding placements have been reconciled.
+If an entry was split across records, has a conflicting reservation or has no suitable match, close the preview and reconcile it with staff. Keep existing placements intact. For a new live day, use a separate dated live state and current exports, for example `python3 rescue/app.py --live --state /tmp/claimfresh-live-next-day.json --data /path/to/current-exports --port 8784`. Keep the old state until outstanding placements have been reconciled.
 
 Run all checks from the project root with `python3 -m unittest discover -s rescue`. Use `rescue/.venv/bin/python` in place of `python3` to include the offline Anthropic SDK check.
 
@@ -70,9 +72,9 @@ Open **More → Morning summary → Distribution gaps** to find food whose last 
 
 **Order comments** matches bread, milk and produce requests in English or Spanish. Clear the matches filter to see other comments. A confirmed order, placeholder or warehouse addition calls for checking the original order. A blank line result leaves the outcome unknown. Freezer restrictions in the loaded order comments exclude frozen proposals for that partner until the source is reviewed and corrected.
 
-**More → Download reports and decisions → Download decisions** includes a blank row per proposed pallet and records of previous decisions. Keep IDs and offered counts intact. For each partner, fill every proposed row with the same status and initials in `read_by`. For `accepted`, enter accepted cases per line, including zero for declined items. Use `declined` if the partner takes nothing. Use `confirmed` only after staff have verified transport and receiving and entered 1 in both check columns. Every status after `draft` also needs its actual `sent_channel` and the shown `respond_by` deadline. Leave untouched proposals blank. **Load decisions** previews changes and skips existing or mismatched offers. Review skipped rows manually.
+In planning, **More → Download reports and decisions → Download decisions** includes a blank row per proposed pallet and records of previous decisions. Keep IDs and offered counts intact. For each partner, fill every proposed row with the same status and initials in `read_by`. For `accepted`, enter accepted cases per line, including zero for declined items. Use `declined` if the partner takes nothing. Use `confirmed` only after staff have verified transport and receiving and entered 1 in both check columns. Every status after `draft` also needs its actual `sent_channel` and the shown `respond_by` deadline. Leave untouched proposals blank. **Load decisions** previews changes and skips existing or mismatched offers. Review skipped rows manually. Live does not import offline decisions.
 
-**Offline desk** works from a saved HTML file. It stores changes in that browser when storage is available. Export the decisions CSV before closing or moving computers. Import it on the same plan. Keep a copy until the shared desk shows the saved decisions. See [shared server setup](HOSTING.md) for sign-in and storage.
+In planning, **Offline desk** works from a saved HTML file. It stores changes in that browser when storage is available. Export the decisions CSV before closing or moving computers. Import it on the same plan. Keep a copy until the shared desk shows the saved decisions. See [shared server setup](HOSTING.md) for sign-in and storage.
 
 ### Ask about the plan
 
@@ -126,7 +128,7 @@ The coordinator sends messages. ClaimFresh records the channel and deadline, the
 
 The bundled data is synthetic. Distances, some travel and loading times, response windows, per-item household limits, same-day availability and retail-truck forecasts are planning assumptions. Confirm them before a pilot. The app does not claim pounds rescued or know truck capacity.
 
-Click the header clock to set the current Houston time once, follow it continuously, enter a planning time or move 30 minutes. The export determines the planning day. Undo and redo cover planning actions, including sends, replies, warehouse records, imports and resets. Automatic clock ticks do not use a history slot. The shared desk retains the last 60 edits in memory. The offline desk has its own temporary history.
+In planning, click the header clock to set the current Houston time once, follow it continuously, enter a planning time or move 30 minutes. The export determines the planning day. Undo and redo cover every action type, including simulated sends and replies, warehouse records, imports and resets. Automatic clock ticks do not use a history slot. The desk retains the last 60 edits in memory. The offline desk has its own temporary history. Live follows the Houston clock. Live undo cannot rewind external events; contact the partner or warehouse to reconcile them.
 
 ## Planning rules and staff review
 
@@ -138,7 +140,7 @@ Click the header clock to set the current Houston time once, follow it continuou
 
 ## System outline
 
-`engine.py` jointly allocates eligible pallets across feasible partner trips. Earlier cutoffs take priority when slots compete. `app.py` hosts the desk and stores local decisions in `state.json`. The staff and partner pages live in `static/`.
+`engine.py` jointly allocates eligible pallets across feasible partner trips. Earlier cutoffs take priority when slots compete. `app.py` hosts the desk and stores planning decisions in `state.json` and live decisions in a separate `live-state.json` by default. The staff and partner pages live in `static/`.
 
 The partner page and staff desk offer English and Spanish. Food names and staff-entered notes remain in their original language. Food bank staff must review the Spanish before any live use.
 

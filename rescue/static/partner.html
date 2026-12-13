@@ -86,6 +86,7 @@ footer{padding:0 16px 28px;color:var(--color-muted);font-size:1rem;display:grid;
     <button class="cc-btn" data-lang="en" aria-pressed="true">English</button>
     <button class="cc-btn" data-lang="es" aria-pressed="false">Español</button></div>
 </div></header>
+<div id="practice" class="pending" hidden></div>
 <main id="page">Loading…</main>
 <div id="bar" hidden></div>
 <footer id="foot"></footer>
@@ -223,6 +224,8 @@ function draw() {
   document.documentElement.lang = lang;
   document.querySelectorAll('[data-lang]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lang === lang)));
   const page = $('#page'), s = t();
+  $('#practice').hidden=!O?.planning;
+  $('#practice').textContent=O?.planning?(lang==='es'?'Práctica · Esta oferta no es real.':'Practice only · This is not a real offer.') : '';
   $('#foot').innerHTML = `${lang === 'es' ? `<div class="pending">${esc(s.pending)}</div>` : ''}<div>Pictograms: OpenMoji (openmoji.org), CC BY-SA 4.0.</div>`;
   if (!O || O.error) { page.textContent = s.bad; return drawBar(); }
   const who = `<p class="for">${esc(s.forWho(O.label))}</p>`;

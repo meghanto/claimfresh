@@ -278,6 +278,17 @@ def update_plan(app, payload, *, apply=False):
     keep = False
     try:
         day = date.fromisoformat(payload.get("day") or staged.planning_date.isoformat())
+        exported_at = ""
+        if app.state.get("live"):
+            from datetime import datetime
+            exported_at = payload.get("exported_at")
+            try:
+                generated = datetime.strptime(exported_at, "%Y-%m-%dT%H:%M")
+            except (TypeError, ValueError):
+                raise RefreshError("Enter when Primarius produced the inventory export in Houston time.") from None
+            day = generated.date()
+            if restoring or day.isoformat() != app.local_day() or generated.strftime("%H:%M") > app.local_time():
+                raise RefreshError("Live needs a current Houston export. Check the date and time against Primarius.")
         if day < staged.planning_date:
             raise RefreshError("The planning date precedes the latest inventory receipt.")
         with (staged.directory / "shared_distribution_calendar.csv").open(newline="") as calendar:
@@ -290,6 +301,7 @@ def update_plan(app, payload, *, apply=False):
         digest = hmac.new(_PREVIEW_KEY, digestmod=hashlib.sha256)
         digest.update(b"restore-sample" if restoring else b"uploaded-exports")
         digest.update(json.dumps(choices, sort_keys=True).encode())
+        digest.update(exported_at.encode())
         digest.update(f"{app.state['version']}:{day}".encode())
         for spec in staged.exports:
             digest.update(spec.filename.encode())
@@ -345,6 +357,8 @@ def update_plan(app, payload, *, apply=False):
         else:
             candidate.state["snapshot"] = {"folder": staged.directory.name, "day": day.isoformat()}
         candidate.log(f"Staff {'restored the sample' if restoring else 'applied'} {len(staged.exports)} CSV exports for {day}. {len(changed)} pallets changed.")
+        import freshness
+        freshness.record_import(candidate, exported_at)
         candidate.save()
         keep = not restoring
         app.__dict__.update(candidate.__dict__)

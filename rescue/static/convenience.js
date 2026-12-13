@@ -71,6 +71,7 @@
   function messageActions() {
     document.querySelectorAll('textarea.msg:not([data-draft])').forEach(textarea => {
       const container = textarea.parentElement;
+      if (!S?.live && container?.classList.contains('send-draft')) return;
       if (!container || container.querySelector('.cf-message-actions')) return;
       const actions = document.createElement('div'); actions.className = 'cf-message-actions';
       const update = () => {

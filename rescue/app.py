@@ -10,6 +10,7 @@ themselves.
 """
 import argparse
 import history
+import freshness
 import copy
 import json
 import os
@@ -60,7 +61,7 @@ class App:
     FILES = ("p1_inventory_on_hand.csv", "shared_partners.csv", "shared_distribution_calendar.csv",
              "p3_orders.csv", "p3_delivery_sheets.csv", "p1_store_pickups_week.csv", "p3_order_lines.csv")
 
-    def __init__(self, data_dir, state_path, today=None):
+    def __init__(self, data_dir, state_path, today=None, *, live=False):
         self.data_dir, self.state_path, self.today = Path(data_dir), Path(state_path), today
         # Preserve the bundled source even when a persisted refresh selects a
         # copied export folder.  Refresh can then offer a reviewed return path.
@@ -70,8 +71,13 @@ class App:
         if self.state_path.exists():
             try:
                 self.state.update(json.loads(self.state_path.read_text()))
-            except (json.JSONDecodeError, OSError):
-                pass
+            except (json.JSONDecodeError, OSError) as err:
+                raise ValueError("Cannot read the saved desk. Check the state file before restarting.") from err
+            if bool(self.state.get("live")) != live:
+                raise ValueError("Planning and Live use separate records. Choose another --state file.")
+        self.state["live"] = live
+        if live:
+            self.state["settings"].update(follow_clock=True, plan_time=self.local_time())
         limits = self.state["settings"].get("surplus_limits", {})
         self.state["settings"] = {**engine.DEFAULTS, **{k: v for k, v in self.state["settings"].items()
                                                          if k in self.ON_THE_PAGE}}
@@ -119,6 +125,10 @@ class App:
         self._cache = (None, None)
 
     @staticmethod
+    def local_day():
+        return datetime.now(ZoneInfo("America/Chicago")).date().isoformat()
+
+    @staticmethod
     def local_time():
         return datetime.now(ZoneInfo("America/Chicago")).strftime("%H:%M")
 
@@ -130,8 +140,11 @@ class App:
             self.load_exports()
             orders = len({t["order_no"] for ts in self.base_trips.values() for t in ts} - before_orders)
             pallets = len({p["id"] for p in self.world["pallets"]} - before_pallets)
+            freshness.record_import(self)
             self.log(f"A new export was loaded: {orders} new orders and {pallets} new pallets. The plan was redone.")
             self.save()
+        if self.state.get("live"):
+            self.state["settings"]["follow_clock"] = True
         if self.state["settings"].get("follow_clock"):
             now = self.local_time()
             if now != self.state["settings"]["plan_time"]:
@@ -512,11 +525,15 @@ class App:
                     row["date_assessment"] = dict(assessment, text="Past planning cutoff. Keep off new offers. " + assessment["text"])
                 checks.append(row)
         review.enrich(self, pl, pallets)
+        communication = communications.build(self.world, offers, self.data_dir, self.state["settings"]["look_ahead"], pallets)
+        if self.state.get("live"):
+            communication["drafts"] = []  # Live messages belong only to checked reservations.
         return {
             "plan_id": handoff._plan_id(self),
+            "live": bool(self.state.get("live")), "source": freshness.summary(self),
             "calendar_review": review.calendar_review(self, pallets),
             "markets": review.markets(self),
-            **communications.build(self.world, offers, self.data_dir, self.state["settings"]["look_ahead"], pallets),
+            **communication,
             "checks": checks, "export_day": today.isoformat(),
             "today_orders": holds.orders(self), "holds": holds.build(self, checks),
             "has_order_lines": self.has_lines,
@@ -583,6 +600,8 @@ class App:
             "Thank you,\n[Your name], Montgomery County Food Bank")
 
     def approve(self, partner_id, base_url, review_version=None):
+        if self.state.get("live") and not freshness.summary(self)["day_ok"]:
+            return None
         current = self.view()
         if review_version is not None and review_version != current["version"]:
             return None
@@ -628,6 +647,10 @@ class App:
         limit = offer.get("latest_reply")
         if now is None or limit is None or now >= limit or self.past_cutoff(offer) or holds.blocked(self, offer):
             return ""
+        if freshness.valid(self, offer):
+            # The deadline in a message already opened in a mail app must not drift on every tick.
+            deadline = self.state["freshness"]["verified"][offer["id"]]["deadline"]
+            return deadline if now < clock_minutes(deadline) <= limit else ""
         extension = offer["status"] == "sent"
         if extension and offer.get("sent_day") and settings["follow_clock"] and offer["sent_day"] != datetime.now(ZoneInfo("America/Chicago")).date().isoformat():
             return ""
@@ -637,6 +660,8 @@ class App:
         return engine.clock(f"{end // 60:02}:{end % 60:02}")
 
     def draft_message(self, offer):
+        if self.state.get("live") and not freshness.valid(self, offer):
+            return ""
         deadline = self.proposed_deadline(offer)
         return self.message(dict(offer, respond_by=deadline), offer["base_url"]) if deadline else ""
 
@@ -647,10 +672,13 @@ class App:
         if offer["status"] == "draft" or row["overdue"]:
             row["proposed_deadline"] = self.proposed_deadline(offer)
         if offer["status"] == "draft":
+            row["inventory_verified"] = freshness.valid(self, offer)
             row["message"] = self.draft_message(offer)
         return row
 
     def mark_sent(self, offer, channel, deadline=None):
+        if self.state.get("live") and not freshness.valid(self, offer):
+            return False
         if offer["status"] != "draft" or channel not in ("email", "sms", "phone", "other"):
             return False
         due = self.proposed_deadline(offer)
@@ -677,6 +705,8 @@ class App:
         return next((o for o in self.state["offers"] if o["id"] == offer_id or (token and o["token"] == token)), None)
 
     def past_cutoff(self, offer):
+        if self.state.get("live") and not freshness.summary(self)["day_ok"]:
+            return True
         """An existing link cannot authorize a pallet whose cutoff has passed."""
         if offer["status"] not in ("draft", "sent", "accepted", "confirmed"):
             return False
@@ -871,7 +901,7 @@ class Handler(BaseHTTPRequestHandler):
         status = "cancelled" if self.app.past_cutoff(o) else o["status"]
         if status == "sent" and self.app.overdue(o):
             status = "overdue"
-        return {"label": o["label"], "status": status, "when": o["when"], "respond_by": o["respond_by"],
+        return {"planning": not self.app.state.get("live"), "label": o["label"], "status": status, "when": o["when"], "respond_by": o["respond_by"],
                 "order_no": (o.get("order") or {}).get("order_no"),
                 "how": o["trip_kind"], "can_change": room is not None, "phone": PHONE,
                 "lines": [{**{k: ln[k] for k in ("pallet_id", "item", "storage", "cases", "lbs", "use_by", "accepted")},
@@ -883,6 +913,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         path = self.path.split("?")[0]
         with LOCK:
+            if self.app.state.get("live") and path in ("/offline.html", "/api/handoff/offer-drafts.txt"):
+                return self.send({"error": "Live messages require a checked reservation."}, 409)
             if path == "/offline.html":
                 body = offline.render(offline.snapshot(self.app.view(), handoff._plan_id(self.app)))
                 return self.send(body.encode(), kind="text/html; charset=utf-8")
@@ -953,6 +985,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def post(self):
         parts = self.path.split("?")[0].strip("/").split("/")
+        if self.app.state.get("live"):
+            with LOCK:
+                self.app.keep_up()
+                if parts[:2] != ["api", "exports"] and not freshness.summary(self.app)["day_ok"]:
+                    return self.send({"error": "Live is paused. Load today's exports before continuing."}, 409)
+                if parts == ["api", "reset"] or parts[:2] == ["api", "handoff"]:
+                    return self.send({"error": "Live records cannot be reset or replaced by offline decisions."}, 409)
+        if parts == ["api", "verify-inventory"]:
+            data = self.body()
+            with LOCK:
+                self.app.keep_up()
+                result = freshness.verify(self.app, data)
+                return self.send(result, 200 if result.get("ok") else 409)
         if parts == ["api", "history"]:
             data = self.body()
             with LOCK:
@@ -1052,7 +1097,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send({"error": error} if error else {"ok": True}, 409 if error else 200)
             if parts[:2] == ["api", "offers"] and len(parts) == 2:
                 o = app.approve(data.get("partner_id"), self.base_url(), data.get("review_version"))
-                return self.send(o or {"error": "The plan changed. Review the latest offer before approving."}, 200 if o else 409)
+                return self.send(o or {"error": "The plan changed. Review the latest offer before reserving cases."}, 200 if o else 409)
             if parts[:2] == ["api", "offers"] and len(parts) == 4:
                 o = app.find(offer_id=parts[2])
                 if not o:
@@ -1123,6 +1168,8 @@ class Handler(BaseHTTPRequestHandler):
                 if parts[3] == "manual":
                     return self.send({"ok": app.place_manually(parts[2], data.get("cases"), data.get("how", ""))})
             if parts == ["api", "settings"]:
+                if app.state.get("live") and {"set_now", "follow_clock", "plan_time"}.intersection(data):
+                    return self.send({"error": "Live always follows Houston time."}, 409)
                 for k in ("lb_max_per_household", "lb_per_item", "horizon"):
                     if k in data:
                         app.state["settings"][k] = max(0, min(200, int(engine.num(data[k]))))
@@ -1146,7 +1193,8 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     ap = argparse.ArgumentParser(description="ClaimFresh web app")
     ap.add_argument("--data", default=HERE.parent / "data", help="folder holding the exports")
-    ap.add_argument("--state", default=HERE / "state.json", help="where the app keeps its own notes")
+    ap.add_argument("--live", action="store_true", help="Use a separate live desk with Houston time and inventory checks")
+    ap.add_argument("--state", help="where the app keeps its own notes")
     ap.add_argument("--today", default=None, help="planning date, YYYY-MM-DD (default: read from the exports)")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--host", default="127.0.0.1", help="Bind address. Non-local access requires authentication and an HTTPS origin.")
@@ -1171,7 +1219,13 @@ def main():
             ap.error("No key entered. Omit --ask-key to run offline.")
         os.environ["ANTHROPIC_API_KEY"] = key
         os.environ.pop("ANTHROPIC_AUTH_TOKEN", None)
-    Handler.app = App(a.data, a.state, a.today)
+    if a.live and a.today:
+        ap.error("Live uses the export day. Omit --today.")
+    state_path = a.state or HERE / ("live-state.json" if a.live else "state.json")
+    try:
+        Handler.app = App(a.data, state_path, a.today, live=a.live)
+    except ValueError as err:
+        ap.error(str(err))
     server = ThreadingHTTPServer((a.host, a.port), Handler)
     print(f"ClaimFresh is running at http://localhost:{a.port}  (Ctrl+C to stop)")
     connection = claude_help.status()

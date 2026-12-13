@@ -89,6 +89,18 @@ body .job span,body .job strong{overflow-wrap:anywhere}
 body :focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 header :focus-visible{outline-color:white}
 #main-tabs{display:contents}
+body.live-shift #day small{color:white;background:var(--good);padding:2px 6px;border-radius:5px}
+body.live-shift [data-act="reset"],body.live-shift [data-tool="drafts"],body.live-shift [data-draft-partner],
+body.live-shift #file-actions :is(a,button:not([data-tool])),body.live-shift [href$="offer-drafts.txt"],
+body.shift-paused :is(#tabs,#workGrid,#view,#tiles,#meter,#assistant,.ask-toggle,#cutoff-alert),
+#planning-clock[hidden],#shift-pause[hidden]{display:none!important}
+#shift-pause{max-width:640px;margin:5vh auto;padding:24px}
+.inventory-check{display:block;width:100%;box-sizing:border-box;border-left:4px solid var(--blue);background:var(--blue-bg);padding:12px;margin:12px 0}
+.inventory-check label{display:flex;align-items:center;gap:10px;margin:10px 0}
+.inventory-check input[type=checkbox]{width:24px;height:24px;flex:none}
+#stock-error{font-weight:700;color:#873411}
+#mode-description p{margin:6px 0}
+
 @media(min-width:701px) and (max-width:1100px){
   header{padding:8px 12px;gap:8px}
   header .sub,header .pic{display:none}

@@ -1,9 +1,24 @@
 function decisionControls(o){
   const btn=(action,label)=>`<button type="button" class="btn small" data-decision="${action}" data-offer="${esc(o.id)}">${label}</button>`;
-  const action=o.status==='sent'&&!o.overdue?btn('reply','Record phone reply'):o.status==='confirmed' && !(S.fulfillment_started||[]).includes(o.id)?btn('undo','Undo approval'):
-    ['accepted','declined'].includes(o.status)?btn('clear','Clear reply'):'';
-  return `<div class="row noprint">${action}${o.updated_by?`<small>Updated by ${esc(o.updated_by)}</small>`:''}</div>`;
+  const action=o.status==='sent'&&!o.overdue?btn('reply','Record phone reply'):!S.live && o.status==='confirmed' && !(S.fulfillment_started||[]).includes(o.id)?btn('undo','Undo approval'):
+    !S.live && ['accepted','declined'].includes(o.status)?btn('clear','Clear reply'):'';
+  const record=S.live&&o.sent_at?`<details class="noprint"><summary>Corrections · ${o.corrections?.length||0}</summary>
+    ${(o.corrections||[]).map(c=>`<p data-verbatim>${esc(c.at)} · ${esc(c.by)} · ${esc(c.note)}</p>`).join('')}
+    <p>Check with the partner and warehouse first. This adds a note without changing quantities or sending a message.</p>
+    <form data-correction="${esc(o.id)}"><label>Initials <input name="who" required maxlength="6" pattern="[A-Za-z0-9]{1,6}" value="${esc($('#staff-initials').value)}"></label>
+    <label>What changed? Use IDs only.<textarea name="note" required maxlength="400"></textarea></label>
+    <button class="btn small">Save correction</button></form></details>`:'';
+  return `<div class="row noprint">${action}${o.updated_by?`<small>Updated by ${esc(o.updated_by)}</small>`:''}</div>${record}`;
 }
+
+document.addEventListener('submit',async e=>{
+  const form=e.target;
+  if(!form.dataset.correction)return;
+  e.preventDefault();
+  const offer=S.offers.find(o=>o.id===form.dataset.correction);
+  const result=await cfDecision(offer,'correction',{initials:form.elements.who.value,note:form.elements.note.value});
+  if(result?.error)alert(result.error);
+});
 
 function showProductRules(partner){
   const dlg=document.createElement('dialog');
@@ -114,7 +129,7 @@ document.addEventListener('click',e=>{
     const {lines,note,transport,receiving,deadline,channel}=extra;
     const nonce=Array.from(crypto.getRandomValues(new Uint32Array(4)),i=>i.toString(16).padStart(8,'0')).join('');
     queue.push({offer:offer.id,partner:offer.partner_id,revision:extra.revision || offer.revision,action,
-      nonce,initials:initials.value,lines,note,transport,receiving,deadline,channel});
+      nonce,initials:extra.initials||initials.value,lines,note,transport,receiving,deadline,channel});
     notice='';status.classList.remove('attention');paint('Saving '+offer.partner_id+'…');
     return (await flush())||{pending:true};
   };
